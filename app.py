@@ -28,22 +28,22 @@ SUPPORTED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"]
 
 HERO_BANNER_HTML = """
 <style>
+/* Enterprise-style top banner: full-width solid bar without card rounding */
 .cabledger-hero {
-  position: relative;
-  overflow: hidden;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #FFFDF8 0%, #F7F3EE 100%);
-  color: #0F172A;
-  padding: 18px 22px;
-  border: 1px solid #E6E3DB;
+  width: 100%;
+  background: #0b2d4a; /* enterprise deep blue */
+  color: #FFFFFF;
+  padding: 14px 24px;
+  border-radius: 0px;
+  box-shadow: none;
+  margin-bottom: 18px;
 }
 .cabledger-hero-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  max-width: 1200px;
+  gap: 16px;
+  max-width: 1280px;
   margin: 0 auto;
 }
 .cabledger-brand {
@@ -52,73 +52,34 @@ HERO_BANNER_HTML = """
   gap: 12px;
 }
 .cabledger-icon-box {
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
-  background: linear-gradient(90deg,#FDE68A 0%, #FBBF24 100%);
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  background: #FBBF24; /* bold accent */
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
 }
-.cabledger-kicker {
-  font-size: 11px;
-  font-weight: 700;
-  color: #92400E;
-  margin-bottom: 2px;
-}
-.cabledger-title {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.15;
-  color: #0F172A;
-  margin: 0;
-}
-.cabledger-sub {
-  font-size: 13px;
-  color: #475569;
-  margin-top: 4px;
-}
-.cabledger-chips {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.cabledger-chip {
-  font-size: 12px;
-  font-weight: 600;
-  color: #92400E;
-  background: #FFF6E5;
-  border: 1px solid #F3E4C9;
-  border-radius: 9999px;
-  padding: 6px 12px;
-}
-.st-key-upload_hero_card {
-  border-style: dashed !important;
-  border-width: 1.2px !important;
-}
+.cabledger-title { font-size: 20px; font-weight: 700; color: #FFFFFF; margin: 0; }
+.cabledger-sub { font-size: 13px; color: #E6EEF6; margin-top: 4px; }
+.cabledger-actions { display: flex; gap: 8px; align-items: center; }
+.cabledger-action-btn { background: transparent; color: #E6EEF6; border: 1px solid rgba(230,238,246,0.08); padding: 8px 12px; border-radius: 6px; font-weight:600; }
 </style>
 <div class="cabledger-hero">
   <div class="cabledger-hero-row">
     <div class="cabledger-brand">
       <div class="cabledger-icon-box" aria-hidden="true">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-          <path d="M5 11L6.6 6.5C7 5.6 7.8 5 8.8 5H15.2C16.2 5 17 5.6 17.4 6.5L19 11" stroke="#92400E" stroke-width="1.8" stroke-linecap="round"/>
-          <rect x="9" y="2.5" width="6" height="2.2" rx="0.6" fill="#92400E"/>
-          <rect x="3" y="11" width="18" height="6.6" rx="1.6" stroke="#92400E" stroke-width="1.6"/>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <path d="M5 11L6.6 6.5C7 5.6 7.8 5 8.8 5H15.2C16.2 5 17 5.6 17.4 6.5L19 11" stroke="#042039" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="3" y="11" width="18" height="6.6" rx="1.6" stroke="#042039" stroke-width="1.6"/>
         </svg>
       </div>
       <div>
-        <div class="cabledger-kicker">Driver &amp; Fleet Expense Studio</div>
         <div class="cabledger-title">CabLedger</div>
-        <div class="cabledger-sub">Snap taxi receipts, verify trips visually, and export clean Excel expense reports.</div>
+        <div class="cabledger-sub">Driver & Fleet Expense Studio — receipt scanning & Excel exports</div>
       </div>
     </div>
-    <div class="cabledger-chips">
-      <span class="cabledger-chip">Auto-rotate photos</span>
-      <span class="cabledger-chip">Stamp-free filter</span>
-      <span class="cabledger-chip">Excel (.xlsx) export</span>
-    </div>
+    <!-- Enterprise banner — no extra action buttons to keep header minimal and professional -->
   </div>
 </div>
 """
@@ -637,21 +598,23 @@ def main() -> None:
 
     st.html(HERO_BANNER_HTML)
 
-    # Top utility bar: sample-mode badge + scan settings
-    with st.container(horizontal=True, vertical_alignment="center"):
-        if st.session_state["demo_files"] is not None:
-            st.badge("Demo mode (3 sample receipts)", icon=":material/auto_awesome:", color="yellow")
-            if st.button("Exit demo", icon=":material/close:", key="exit_demo_btn"):
-                st.session_state["demo_files"] = None
-                st.session_state["upload_sig"] = None
-                st.session_state["results"] = None
-                st.session_state["rotations"] = []
-                st.session_state["editor_base_rows"] = []
-                st.session_state["live_rows"] = []
-                st.session_state["modal_idx"] = None
-                st.rerun()
-        with st.container(width="stretch", horizontal=True, horizontal_alignment="right"):
-            config = _render_settings_popover()
+    # Step-driven workflow UI (1. Upload → 2. Scan → 3. Review & Export)
+    st.space("small")
+    if "step" not in st.session_state:
+        st.session_state["step"] = 1
+
+    cols = st.columns([1, 1, 1], gap="small")
+    labels = ["1. Upload", "2. Scan", "3. Review & Export"]
+    for i, c in enumerate(cols, start=1):
+        with c:
+            label = labels[i - 1]
+            if st.session_state["step"] == i:
+                st.markdown(f"**{label}** ✅")
+            else:
+                st.markdown(label)
+
+    # Use offline OCR as the default fixed backend for simplicity.
+    config = ExtractorConfig(mode="offline_ocr")
 
     results: list[ExtractionResult] | None = st.session_state["results"]
     has_results = results is not None
@@ -674,6 +637,8 @@ def main() -> None:
             key="receipt_uploader",
             help="Supports PNG, JPG, JPEG, WEBP, BMP, TIF, and TIFF.",
         )
+        # Enforce smaller upload size guidance: 50MB per file recommended for faster uploads.
+        st.caption("Max file size: 50MB per photo. Use compressed JPGs for faster upload.")
 
         # Real uploads override demo mode
         if uploaded_files and st.session_state["demo_files"] is not None:
@@ -692,6 +657,8 @@ def main() -> None:
             # Removed "Try 3 sample receipts" button per UX request — keep the area minimal and focused on upload.
             st.caption("No receipts nearby — use the Upload button above to add photos from your device.")
         else:
+            # Advance step to 'Scan' when user has chosen files
+            st.session_state["step"] = 2
             current_sig = _file_signature(active_files)
             if st.session_state["upload_sig"] != current_sig:
                 st.session_state["upload_sig"] = current_sig
@@ -710,14 +677,24 @@ def main() -> None:
                     icon=":material/document_scanner:",
                     key="run_extraction_btn",
                 )
-                st.caption(f"{len(active_files)} receipt photo(s) ready")
+                st.caption(f"{len(active_files)} receipt photo(s) ready — max 50MB per file")
 
             if run_scan:
-                if config.mode == "gemini" and not config.api_key:
-                    st.error("Add your Gemini API key in Scan settings or switch to Standard (offline).", title="API key required")
-                    return
-                _scan_batch(active_files, config)
-                st.rerun()
+                # Enforce client-side file size check; Streamlit doesn't provide direct limit enforcement.
+                oversized = []
+                for f in active_files:
+                    try:
+                        size = len(f.getvalue())
+                    except Exception:
+                        size = 0
+                    if size > 50 * 1024 * 1024:
+                        oversized.append(f.name)
+                if oversized:
+                    st.error(f"The following files exceed 50MB: {', '.join(oversized)}. Please compress and try again.")
+                else:
+                    _scan_batch(active_files, config)
+                    st.session_state["step"] = 3
+                    st.rerun()
 
     # Empty state feature cards (avoid blank white space before first upload)
     results = st.session_state["results"]
