@@ -621,22 +621,7 @@ def main() -> None:
 
     st.html(HERO_BANNER_HTML)
 
-    # Step-driven workflow UI (1. Upload → 2. Scan → 3. Review & Export)
-    st.space("small")
-    if "step" not in st.session_state:
-        st.session_state["step"] = 1
-
-    def _render_step_bar(active: int) -> None:
-        cols = st.columns([1, 1, 1], gap="small")
-        labels = ["1. Upload", "2. Scan", "3. Review & Export"]
-        for i, c in enumerate(cols, start=1):
-            with c:
-                if active == i:
-                    st.markdown(f"<div style='padding:8px;border-radius:8px;background:#0b6f9a;color:white;text-align:center;font-weight:700'>{labels[i-1]}</div>", unsafe_allow_html=True)
-                else:
-                    st.markdown(f"<div style='padding:8px;border-radius:8px;background:#EEF6FA;color:#0b6f9a;text-align:center'>{labels[i-1]}</div>", unsafe_allow_html=True)
-
-    _render_step_bar(st.session_state["step"])
+    # Previous step bar removed per request — keep header minimal.
 
     # Admin popover button (right aligned)
     with st.container(width="stretch", horizontal=True, horizontal_alignment="right"):
@@ -649,30 +634,38 @@ def main() -> None:
     results: list[ExtractionResult] | None = st.session_state["results"]
     has_results = results is not None
 
-    upload_container = (
-        st.expander("Upload or replace receipt photos", expanded=False, icon=":material/photo_library:")
-        if has_results
-        else st.container(border=True, key="upload_hero_card")
-    )
+    # Make upload area a centered, prominent drop zone when no results; when results exist, show an expander to replace.
+    if has_results:
+        upload_container = st.expander("Upload or replace receipt photos", expanded=False, icon=":material/photo_library:")
+    else:
+        upload_container = st.container(key="upload_hero_card")
 
     with upload_container:
-        if not has_results:
-            st.subheader("Drop your taxi receipts", icon=":material/cloud_upload:")
+        # Custom prominent drop zone matching provided design: large dashed border, centered content.
+        st.markdown(
+            "<div style='margin:24px auto;padding:48px;border:3px dashed #D0D7DF;border-radius:14px;background:#FAFDFF;max-width:1100px;text-align:center'>",
+            unsafe_allow_html=True,
+        )
+        col1, col2, col3 = st.columns([1, 4, 1])
+        with col2:
+            st.markdown("<div style='padding:18px;background:#FFFFFF;border-radius:10px;display:inline-block'>", unsafe_allow_html=True)
+            st.image(
+                "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect width='48' height='48' rx='8' fill='%23F1F5F9'/><path d='M24 14v12' stroke='%23104766' stroke-width='2' stroke-linecap='round'/><path d='M20 18l4-4 4 4' stroke='%23104766' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>",
+                width=48,
+            )
+            st.markdown("<h3 style='margin-top:8px;color:#0F172A'>Drop receipt images here or click to browse</h3>", unsafe_allow_html=True)
+            st.markdown("<div style='color:#64748B;margin-top:8px'>PNG, JPG, WEBP, BMP, TIF — Max 50MB each</div>", unsafe_allow_html=True)
+            st.markdown("</div>", unsafe_allow_html=True)
+        st.markdown("</div>", unsafe_allow_html=True)
 
         uploaded_files = st.file_uploader(
-            "Receipt images",
+            "",
             type=SUPPORTED_EXTENSIONS,
             accept_multiple_files=True,
-            label_visibility="collapsed",
+            label_visibility="hidden",
             key="receipt_uploader",
             help="Supports PNG, JPG, JPEG, WEBP, BMP, TIF, and TIFF.",
         )
-        # Enforce smaller upload size guidance: 50MB per file recommended for faster uploads.
-        st.caption("Max file size: 50MB per photo. Use compressed JPGs for faster upload.")
-
-        # If files selected, ensure step moves to 2 (Scan)
-        if uploaded_files:
-            st.session_state["step"] = 2
 
         # Real uploads override demo mode
         if uploaded_files and st.session_state["demo_files"] is not None:
@@ -687,12 +680,8 @@ def main() -> None:
             st.session_state["editor_base_rows"] = []
             st.session_state["live_rows"] = []
             st.session_state["modal_idx"] = None
-
-            # Removed "Try 3 sample receipts" button per UX request — keep the area minimal and focused on upload.
-            st.caption("No receipts nearby — use the Upload button above to add photos from your device.")
         else:
-            # Advance step to 'Scan' when user has chosen files
-            st.session_state["step"] = 2
+            # No step UI — keep upload area focused
             current_sig = _file_signature(active_files)
             if st.session_state["upload_sig"] != current_sig:
                 st.session_state["upload_sig"] = current_sig
@@ -727,7 +716,6 @@ def main() -> None:
                     st.error(f"The following files exceed 50MB: {', '.join(oversized)}. Please compress and try again.")
                 else:
                     _scan_batch(active_files, config)
-                    st.session_state["step"] = 3
                     st.success("Scan complete — move to Review & Export")
                     st.experimental_rerun()
 
