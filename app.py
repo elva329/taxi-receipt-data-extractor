@@ -25,6 +25,7 @@ st.set_page_config(
 )
 
 SUPPORTED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"]
+ADMIN_PASSWORD = os.getenv("CABLEDG_ADMIN_PW", "letmein")
 
 HERO_BANNER_HTML = """
 <style>
@@ -284,6 +285,28 @@ def _render_settings_popover() -> ExtractorConfig:
         base_url=base_url.strip(),
         model=model.strip(),
     )
+
+
+def _render_admin_popover() -> None:
+    """Password-protected admin popover exposing hidden scan settings for admins only."""
+    with st.popover("Admin settings", icon=":material/lock:", width="content"):
+        pw = st.text_input("Enter admin password to view advanced settings", type="password", key="admin_pw")
+        if not pw:
+            st.caption("Admin-only advanced settings are hidden.")
+            return
+        if pw != ADMIN_PASSWORD:
+            st.error("Incorrect password.")
+            return
+
+        st.caption("Advanced scan settings (admin only). These are hidden from normal users.")
+        cfg = ExtractorConfig.from_env()
+        mode = st.selectbox("Scan mode", options=["offline_ocr", "openai_compatible", "gemini"], index=0 if cfg.mode == "offline_ocr" else 1)
+        api_key = st.text_input("API key (optional)", value=cfg.api_key or "", key="admin_api_key")
+        model = st.text_input("Model", value=cfg.model or "", key="admin_model")
+        if st.button("Save advanced settings"):
+            # store admin choices in session for this session
+            st.session_state["admin_config"] = ExtractorConfig(mode=mode, api_key=api_key.strip(), model=model.strip())
+            st.success("Advanced settings saved for this session.")
 
 
 @st.dialog("Review receipt", width="large", on_dismiss=_clear_modal)
@@ -603,18 +626,25 @@ def main() -> None:
     if "step" not in st.session_state:
         st.session_state["step"] = 1
 
-    cols = st.columns([1, 1, 1], gap="small")
-    labels = ["1. Upload", "2. Scan", "3. Review & Export"]
-    for i, c in enumerate(cols, start=1):
-        with c:
-            label = labels[i - 1]
-            if st.session_state["step"] == i:
-                st.markdown(f"**{label}** ✅")
-            else:
-                st.markdown(label)
+    def _render_step_bar(active: int) -> None:
+        cols = st.columns([1, 1, 1], gap="small")
+        labels = ["1. Upload", "2. Scan", "3. Review & Export"]
+        for i, c in enumerate(cols, start=1):
+            with c:
+                if active == i:
+                    st.markdown(f"<div style='padding:8px;border-radius:8px;background:#0b6f9a;color:white;text-align:center;font-weight:700'>{labels[i-1]}</div>", unsafe_allow_html=True)
+                else:
+                    st.markdown(f"<div style='padding:8px;border-radius:8px;background:#EEF6FA;color:#0b6f9a;text-align:center'>{labels[i-1]}</div>", unsafe_allow_html=True)
 
-    # Use offline OCR as the default fixed backend for simplicity.
-    config = ExtractorConfig(mode="offline_ocr")
+    _render_step_bar(st.session_state["step"])
+
+    # Admin popover button (right aligned)
+    with st.container(width="stretch", horizontal=True, horizontal_alignment="right"):
+        if st.button("Admin", key="open_admin"):
+            _render_admin_popover()
+
+    # Determine extractor config: prefer admin-config stored in session, otherwise offline default
+    config = st.session_state.get("admin_config") or ExtractorConfig(mode="offline_ocr")
 
     results: list[ExtractionResult] | None = st.session_state["results"]
     has_results = results is not None
@@ -639,6 +669,10 @@ def main() -> None:
         )
         # Enforce smaller upload size guidance: 50MB per file recommended for faster uploads.
         st.caption("Max file size: 50MB per photo. Use compressed JPGs for faster upload.")
+
+        # If files selected, ensure step moves to 2 (Scan)
+        if uploaded_files:
+            st.session_state["step"] = 2
 
         # Real uploads override demo mode
         if uploaded_files and st.session_state["demo_files"] is not None:
@@ -694,7 +728,8 @@ def main() -> None:
                 else:
                     _scan_batch(active_files, config)
                     st.session_state["step"] = 3
-                    st.rerun()
+                    st.success("Scan complete — move to Review & Export")
+                    st.experimental_rerun()
 
     # Empty state feature cards (avoid blank white space before first upload)
     results = st.session_state["results"]
