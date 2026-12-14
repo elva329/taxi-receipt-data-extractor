@@ -1,0 +1,93 @@
+"""Image preprocessing utilities for faded, stamped, or rotated taxi receipts."""
+
+from __future__ import annotations
+
+import base64
+import io
+from dataclasses import dataclass
+from typing import Optional
+
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+
+@dataclass
+class PreparedReceiptImages:
+    """Prepared image variants for display, Vision LLM input, and OCR."""
+
+    display_image: Image.Image
+    ocr_variants: list[tuple[str, Image.Image]]
+    jpeg_bytes_for_vlm: bytes
+
+
+def load_image_safely(image_bytes: bytes, rotation_degrees: int = 0) -> Image.Image:
+    """Load raw bytes into an EXIF-corrected RGB PIL Image, optionally rotated clockwise."""
+    with Image.open(io.BytesIO(image_bytes)) as img:
+        corrected = ImageOps.exif_transpose(img)
+        rgb = corrected.convert("RGB")
+    if rotation_degrees % 360 != 0:
+        # PIL rotate() is counter-clockwise, so negate for intuitive clockwise degrees.
+        rgb = rgb.rotate(-(rotation_degrees % 360), expand=True)
+    return rgb
+
+
+def suppress_red_stamp(image: Image.Image) -> Image.Image:
+    """
+    Extract and enhance the red channel to suppress red ink stamps.
+
+    Red invoice/company stamps reflect red light heavily, so in the red channel
+    the stamp becomes light/faint while dark black or blue thermal ink remains dark.
+    """
+    red_channel, _, _ = image.split()
+    contrasted = ImageOps.autocontrast(red_channel, cutoff=1)
+    sharpened = contrasted.filter(ImageFilter.SHARPEN)
+    return sharpened.convert("RGB")
+
+
+def enhance_faded_receipt(image: Image.Image) -> Image.Image:
+    """Boost local contrast and sharpness for faded thermal receipt ink."""
+    gray = ImageOps.grayscale(image)
+    contrasted = ImageOps.autocontrast(gray, cutoff=2)
+    boosted = ImageEnhance.Contrast(contrasted).enhance(1.5)
+    sharpened = boosted.filter(ImageFilter.SHARPEN)
+    return sharpened.convert("RGB")
+
+
+def encode_image_for_vlm(image: Image.Image, max_side: int = 1800) -> bytes:
+    """Resize oversized images smoothly and encode as high-quality JPEG bytes."""
+    working = image.copy()
+    width, height = working.size
+    longest = max(width, height)
+    if longest > max_side:
+        scale = max_side / float(longest)
+        new_size = (max(1, int(width * scale)), max(1, int(height * scale)))
+        working = working.resize(new_size, Image.Resampling.LANCZOS)
+
+    buf = io.BytesIO()
+    working.save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
+
+
+def encode_bytes_to_base64(data: bytes) -> str:
+    """Return base64 ASCII string for API payloads."""
+    return base64.b64encode(data).decode("ascii")
+
+
+def prepare_receipt_images(
+    image_bytes: bytes,
+    rotation_degrees: int = 0,
+    max_vlm_side: Optional[int] = 1800,
+) -> PreparedReceiptImages:
+    """Build normalized display, VLM JPEG, and OCR-enhanced image variants."""
+    display_img = load_image_safely(image_bytes, rotation_degrees=rotation_degrees)
+    vlm_bytes = encode_image_for_vlm(display_img, max_side=max_vlm_side or 1800)
+
+    ocr_variants = [
+        ("original", display_img),
+        ("red_stamp_suppressed", suppress_red_stamp(display_img)),
+        ("faded_enhanced", enhance_faded_receipt(display_img)),
+    ]
+    return PreparedReceiptImages(
+        display_image=display_img,
+        ocr_variants=ocr_variants,
+        jpeg_bytes_for_vlm=vlm_bytes,
+    )
