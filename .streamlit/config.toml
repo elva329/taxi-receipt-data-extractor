@@ -1,0 +1,60 @@
+[theme]
+font = "'Plus Jakarta Sans':https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+headingFont = "'Space Grotesk':https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+baseFontSize = 15
+baseFontWeight = 400
+headingFontSizes = ["30px", "22px", "18px", "15px", "14px", "12px"]
+headingFontWeights = [700, 600, 600, 600, 500, 500]
+metricValueFontSize = "1.8rem"
+metricValueFontWeight = 700
+baseRadius = "14px"
+buttonRadius = "9999px"
+showWidgetBorder = true
+linkUnderline = false
+paddingTop = "1.25rem"
+paddingBottom = "2.5rem"
+
+[theme.light]
+primaryColor = "#B45309"
+backgroundColor = "#FAF8F3"
+secondaryBackgroundColor = "#F2ECE0"
+codeBackgroundColor = "#EFE8D8"
+textColor = "#18181B"
+linkColor = "#B45309"
+borderColor = "#E4DCCB"
+codeTextColor = "#44403C"
+blueColor = "#0284C7"
+greenColor = "#15803D"
+yellowColor = "#D97706"
+orangeColor = "#EA580C"
+redColor = "#DC2626"
+violetColor = "#7C3AED"
+grayColor = "#71717A"
+chartCategoricalColors = ["#D97706", "#0D9488", "#2563EB", "#EA580C", "#15803D", "#7C3AED", "#64748B"]
+chartSequentialColors = ["#FEF3C7", "#FDE68A", "#FCD34D", "#FBBF24", "#F59E0B", "#D97706", "#B45309", "#92400E", "#78350F", "#451A03"]
+dataframeBorderColor = "#E4DCCB"
+dataframeHeaderBackgroundColor = "#F2ECE0"
+dataframeHeaderTextColor = "#44403C"
+
+[theme.dark]
+primaryColor = "#B45309"
+backgroundColor = "#0F1117"
+secondaryBackgroundColor = "#181B24"
+codeBackgroundColor = "#1F2430"
+textColor = "#F8FAFC"
+linkColor = "#FBBF24"
+borderColor = "#2A2F3D"
+codeTextColor = "#E2E8F0"
+blueColor = "#38BDF8"
+greenColor = "#4ADE80"
+yellowColor = "#FBBF24"
+orangeColor = "#FB923C"
+redColor = "#F87171"
+violetColor = "#A78BFA"
+grayColor = "#94A3B8"
+chartCategoricalColors = ["#F59E0B", "#2DD4BF", "#60A5FA", "#FB923C", "#4ADE80", "#A78BFA", "#94A3B8"]
+chartSequentialColors = ["#451A03", "#78350F", "#92400E", "#B45309", "#D97706", "#F59E0B", "#FBBF24", "#FCD34D", "#FDE68A", "#FEF3C7"]
+dataframeBorderColor = "#2A2F3D"
+dataframeHeaderBackgroundColor = "#181B24"
+dataframeHeaderTextColor = "#CBD5E1"

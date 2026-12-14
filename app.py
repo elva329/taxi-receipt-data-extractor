@@ -1,38 +1,166 @@
-"""Streamlit web app for extracting Beijing taxi receipt data to Excel (.xlsx)."""
+"""CabLedger — Interactive taxi receipt scanner and trip expense studio."""
 
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 from typing import Any
 
 import pandas as pd
+from PIL import ImageOps
 import streamlit as st
 
 from src.excel_export import export_rows_to_xlsx, sanitize_rows_for_export
 from src.extractor import ExtractorConfig, extract_receipt
-from src.models import OUTPUT_COLUMNS, ExtractionResult
+from src.models import ExtractionResult
+from src.parser import normalize_amount, normalize_date, normalize_time
 from src.preprocessing import load_image_safely, prepare_receipt_images
+from src.sample_receipts import build_sample_receipts
 
 st.set_page_config(
-    page_title="Taxi receipt extractor",
-    page_icon=":material/receipt_long:",
+    page_title="CabLedger · Taxi Receipt Studio",
+    page_icon=":material/local_taxi:",
     layout="wide",
 )
 
 SUPPORTED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"]
 
+HERO_BANNER_HTML = """
+<style>
+.cabledger-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #111827 0%, #1E2538 62%, #2B2418 100%);
+  color: #F8FAFC;
+  padding: 22px 26px 20px 26px;
+  border: 1px solid #2D3548;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+}
+.cabledger-checker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 7px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    #FBBF24 0px,
+    #FBBF24 14px,
+    #18181B 14px,
+    #18181B 28px
+  );
+}
+.cabledger-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.cabledger-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.cabledger-icon-box {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.cabledger-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: #FBBF24;
+  margin-bottom: 3px;
+}
+.cabledger-title {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #FFFFFF;
+  margin: 0;
+}
+.cabledger-sub {
+  font-size: 14px;
+  color: #CBD5E1;
+  margin-top: 4px;
+}
+.cabledger-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cabledger-chip {
+  font-size: 12px;
+  font-weight: 600;
+  color: #FDE68A;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  border-radius: 9999px;
+  padding: 5px 12px;
+}
+.st-key-upload_hero_card {
+  border-style: dashed !important;
+  border-width: 1.5px !important;
+}
+</style>
+<div class="cabledger-hero">
+  <div class="cabledger-checker"></div>
+  <div class="cabledger-hero-row">
+    <div class="cabledger-brand">
+      <div class="cabledger-icon-box" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+          <path d="M5 11L6.6 6.5C7 5.6 7.8 5 8.8 5H15.2C16.2 5 17 5.6 17.4 6.5L19 11" stroke="#FBBF24" stroke-width="2" stroke-linecap="round"/>
+          <rect x="9" y="2.5" width="6" height="2.5" rx="0.8" fill="#FBBF24"/>
+          <rect x="3" y="11" width="18" height="7" rx="2" stroke="#FBBF24" stroke-width="2"/>
+          <circle cx="7" cy="14.5" r="1.2" fill="#FBBF24"/>
+          <circle cx="17" cy="14.5" r="1.2" fill="#FBBF24"/>
+          <path d="M6 18V20M18 18V20" stroke="#FBBF24" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="cabledger-kicker">Driver &amp; Fleet Expense Studio</div>
+        <div class="cabledger-title">CabLedger</div>
+        <div class="cabledger-sub">Snap taxi receipts, verify trips visually, and export clean Excel expense reports.</div>
+      </div>
+    </div>
+    <div class="cabledger-chips">
+      <span class="cabledger-chip">Auto-rotate photos</span>
+      <span class="cabledger-chip">Stamp-free filter</span>
+      <span class="cabledger-chip">Excel (.xlsx) export</span>
+    </div>
+  </div>
+</div>
+"""
+
 
 def _init_session_state() -> None:
-    """Initialize required session state keys once."""
+    """Initialize required session state keys in one place."""
     st.session_state.setdefault("upload_sig", None)
     st.session_state.setdefault("results", None)
     st.session_state.setdefault("rotations", [])
-    st.session_state.setdefault("editor_df", None)
+    st.session_state.setdefault("editor_base_rows", [])
+    st.session_state.setdefault("live_rows", [])
+    st.session_state.setdefault("editor_version", 0)
+    st.session_state.setdefault("active_filter", "All")
+    st.session_state.setdefault("search_query", "")
+    st.session_state.setdefault("modal_idx", None)
+    st.session_state.setdefault("modal_rev", 0)
+    st.session_state.setdefault("demo_files", None)
 
 
 def _file_signature(files: list[Any]) -> list[tuple[str, int, str]]:
-    """Create a deterministic signature for the current uploaded file batch."""
+    """Create a deterministic signature for the current file batch."""
     sig: list[tuple[str, int, str]] = []
     for f in files:
         raw = f.getvalue()
@@ -41,28 +169,124 @@ def _file_signature(files: list[Any]) -> list[tuple[str, int, str]]:
     return sig
 
 
-def _rows_to_dataframe(rows: list[dict[str, Any]]) -> pd.DataFrame:
-    """Build a DataFrame with exact column order and nullable numeric Total."""
-    df = pd.DataFrame(rows, columns=OUTPUT_COLUMNS)
-    df["Date"] = df["Date"].fillna("").astype(str)
-    df["Time"] = df["Time"].fillna("").astype(str)
+def _row_needs_check(row: dict[str, Any]) -> bool:
+    """Return True when Date, Time, or Total is missing or suspicious (0.00)."""
+    if not str(row.get("Date") or "").strip():
+        return True
+    if not str(row.get("Time") or "").strip():
+        return True
+    total = row.get("Total")
+    if total is None:
+        return True
+    if isinstance(total, float) and math.isnan(total):
+        return True
+    return float(total) <= 0.0
+
+
+def _missing_field_hints(row: dict[str, Any]) -> list[str]:
+    """Build concise, plain-language prompts for any blank or suspicious fields."""
+    hints: list[str] = []
+    if not str(row.get("Date") or "").strip():
+        hints.append("Enter the trip date as YYYY-MM-DD.")
+    if not str(row.get("Time") or "").strip():
+        hints.append("Enter the start time in 24-hour HH:MM format.")
+    total = row.get("Total")
+    is_missing_total = total is None or (isinstance(total, float) and math.isnan(total))
+    if is_missing_total:
+        hints.append("Enter the collected amount (实收金额 / Total).")
+    elif float(total) <= 0.0:
+        hints.append("Total is 0.00 — check the collected amount on the receipt.")
+    return hints
+
+
+def _build_editor_dataframe(rows: list[dict[str, Any]], indices: list[int]) -> pd.DataFrame:
+    """Build the interactive DataFrame with Status, editable fields, File Name, and View action."""
+    records = []
+    for idx in indices:
+        row = rows[idx]
+        total_val = row.get("Total")
+        numeric_total = (
+            None
+            if (total_val is None or (isinstance(total_val, float) and math.isnan(total_val)))
+            else float(total_val)
+        )
+        records.append(
+            {
+                "Status": "Needs check" if _row_needs_check(row) else "Ready",
+                "Date": str(row.get("Date") or ""),
+                "Time": str(row.get("Time") or ""),
+                "Total": numeric_total,
+                "File Name": str(row.get("File Name") or ""),
+                "Photo": ":material/visibility: View",
+            }
+        )
+    df = pd.DataFrame(records, columns=["Status", "Date", "Time", "Total", "File Name", "Photo"])
     df["Total"] = pd.to_numeric(df["Total"], errors="coerce")
-    df["File Name"] = df["File Name"].astype(str)
     return df
 
 
-def _results_to_dataframe(results: list[ExtractionResult]) -> pd.DataFrame:
-    """Convert ExtractionResult objects into the editable review DataFrame."""
-    return _rows_to_dataframe([r.to_row() for r in results])
+def _commit_snapshot_to_base() -> None:
+    """Persist live table edits into editor_base_rows and mount a fresh editor version."""
+    st.session_state["editor_base_rows"] = [dict(r) for r in st.session_state["live_rows"]]
+    st.session_state["editor_version"] += 1
+
+
+def _clear_modal() -> None:
+    st.session_state["modal_idx"] = None
+
+
+def _on_view_click(displayed_indices: list[int], click_key: str) -> None:
+    """Open the receipt review modal for the clicked table row."""
+    click = st.session_state.get(click_key)
+    if not click:
+        return
+    pos = click["row"] if isinstance(click, dict) else click.row
+    if 0 <= pos < len(displayed_indices):
+        _commit_snapshot_to_base()
+        st.session_state["modal_idx"] = displayed_indices[pos]
+        st.session_state["modal_rev"] += 1
+
+
+def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
+    """Scan all receipt images in a batch and populate session state."""
+    new_results: list[ExtractionResult] = []
+    progress = st.progress(0.0, text="Scanning receipts...")
+    rotations = [0] * len(files)
+
+    for idx, file_obj in enumerate(files):
+        progress.progress(
+            idx / len(files),
+            text=f"Scanning {idx + 1} of {len(files)}: {file_obj.name}",
+        )
+        row_cfg = ExtractorConfig(
+            mode=config.mode,
+            api_key=config.api_key,
+            base_url=config.base_url,
+            model=config.model,
+            timeout_seconds=config.timeout_seconds,
+            rotation_degrees=0,
+        )
+        res = extract_receipt(file_obj.getvalue(), file_name=file_obj.name, config=row_cfg)
+        rotations[idx] = res.rotation_degrees
+        new_results.append(res)
+
+    progress.empty()
+    rows = [r.to_row() for r in new_results]
+    st.session_state["results"] = new_results
+    st.session_state["rotations"] = rotations
+    st.session_state["editor_base_rows"] = [dict(r) for r in rows]
+    st.session_state["live_rows"] = [dict(r) for r in rows]
+    st.session_state["editor_version"] += 1
+    st.session_state["modal_idx"] = None
 
 
 def _render_settings_popover() -> ExtractorConfig:
-    """Render optional extraction engine settings inside a compact top-bar popover."""
+    """Render optional scan mode settings inside a compact popover."""
     default_env = ExtractorConfig.from_env()
     mode_labels = {
-        "offline_ocr": "Offline OCR (no API key)",
-        "gemini": "Google Gemini Vision",
-        "openai_compatible": "OpenAI / compatible",
+        "offline_ocr": "Standard (offline)",
+        "gemini": "AI Vision (Gemini)",
+        "openai_compatible": "AI Vision (OpenAI / custom)",
     }
     mode_keys = list(mode_labels.keys())
     default_idx = mode_keys.index(default_env.mode) if default_env.mode in mode_keys else 0
@@ -71,14 +295,14 @@ def _render_settings_popover() -> ExtractorConfig:
     base_url = "https://api.openai.com/v1"
     model = ""
 
-    with st.popover("Settings", icon=":material/settings:", width="stretch"):
+    with st.popover("Scan settings", icon=":material/tune:", width="content"):
         selected_mode = st.selectbox(
-            "Extraction engine",
+            "Scan mode",
             options=mode_keys,
             index=default_idx,
             format_func=lambda k: mode_labels[k],
             key="extraction_mode",
-            help="Offline OCR runs locally. Vision API handles heavily stamped or faded receipts best.",
+            help="Standard runs locally without internet. AI Vision handles heavily stamped or faded receipts best.",
         )
 
         if selected_mode == "gemini":
@@ -89,7 +313,7 @@ def _render_settings_popover() -> ExtractorConfig:
                 key="gemini_api_key",
             )
             model = st.text_input(
-                "Gemini model",
+                "Model",
                 value=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
                 key="gemini_model",
             )
@@ -106,12 +330,12 @@ def _render_settings_popover() -> ExtractorConfig:
                 key="openai_api_key",
             )
             model = st.text_input(
-                "Vision model",
+                "Model",
                 value=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
                 key="openai_model",
             )
         else:
-            st.caption("Runs locally on your device without an internet connection or API key.")
+            st.caption("Receipts stay on your device — no internet or API key required.")
 
     return ExtractorConfig(
         mode=selected_mode,
@@ -121,37 +345,349 @@ def _render_settings_popover() -> ExtractorConfig:
     )
 
 
-def _format_missing_summary(row: pd.Series) -> list[str]:
-    """Build concise, plain-language prompts for any blank or suspicious fields."""
-    issues: list[str] = []
-    if not str(row["Date"]).strip():
-        issues.append("Date is blank — check the receipt date and enter it as YYYY-MM-DD.")
-    if not str(row["Time"]).strip():
-        issues.append("Time is blank — enter the start time in 24-hour HH:MM format.")
-    if pd.isna(row["Total"]):
-        issues.append("Total is blank — enter the collected amount (实收金额 / Total).")
-    elif float(row["Total"]) == 0.0:
-        issues.append("Total is 0.00 — verify the collected amount on the receipt.")
-    return issues
+@st.dialog("Review receipt", width="large", on_dismiss=_clear_modal)
+def _render_receipt_modal(idx: int, active_files: list[Any], config: ExtractorConfig) -> None:
+    """Focused modal dialog to inspect, rotate, re-scan, and edit a single receipt."""
+    results: list[ExtractionResult] = st.session_state["results"]
+    live_rows: list[dict[str, Any]] = st.session_state["live_rows"]
+    rotations: list[int] = st.session_state["rotations"]
+
+    file_obj = active_files[idx]
+    res = results[idx]
+    row = live_rows[idx]
+    current_rot = rotations[idx] if idx < len(rotations) else 0
+    rev = st.session_state["modal_rev"]
+
+    st.caption(f"Trip {idx + 1} of {len(results)} · `{file_obj.name}`")
+
+    img_col, form_col = st.columns([1.2, 1.0], gap="large")
+    with img_col:
+        view_mode = st.segmented_control(
+            "Photo view",
+            options=["Original", "Stamp-free", "High contrast"],
+            default="Original",
+            key=f"modal_view_{idx}_{rev}",
+            label_visibility="collapsed",
+        )
+        if not view_mode:
+            view_mode = "Original"
+
+        prepared = prepare_receipt_images(file_obj.getvalue(), rotation_degrees=current_rot)
+        if view_mode == "Original":
+            img_to_show = load_image_safely(file_obj.getvalue(), rotation_degrees=current_rot)
+        elif view_mode == "Stamp-free":
+            img_to_show = prepared.ocr_variants[1][1]
+        else:
+            img_to_show = prepared.ocr_variants[2][1]
+
+        st.image(
+            img_to_show,
+            width="stretch",
+            alt=f"Receipt photo for {file_obj.name}",
+        )
+
+        with st.container(horizontal=True):
+            if st.button("Rotate 90°", icon=":material/rotate_right:", key=f"modal_rot_{idx}_{rev}"):
+                rotations[idx] = (current_rot + 90) % 360
+                st.rerun(scope="fragment")
+            if st.button("Re-scan", icon=":material/refresh:", key=f"modal_rescan_{idx}_{rev}"):
+                row_cfg = ExtractorConfig(
+                    mode=config.mode,
+                    api_key=config.api_key,
+                    base_url=config.base_url,
+                    model=config.model,
+                    timeout_seconds=config.timeout_seconds,
+                    rotation_degrees=rotations[idx],
+                )
+                updated_res = extract_receipt(
+                    file_obj.getvalue(),
+                    file_name=file_obj.name,
+                    config=row_cfg,
+                )
+                results[idx] = updated_res
+                live_rows[idx] = updated_res.to_row()
+                _commit_snapshot_to_base()
+                st.session_state["modal_rev"] += 1
+                st.rerun()
+
+    with form_col:
+        hints = _missing_field_hints(row)
+        if hints:
+            st.warning("\n".join(f"- {h}" for h in hints), title="Check these fields")
+        else:
+            st.success("All trip details verified.", icon=":material/check_circle:")
+
+        if res.fare is not None and (
+            row.get("Total") is None or abs(float(row["Total"]) - res.fare) > 1e-6
+        ):
+            st.caption(f"Meter fare (金额) shown on receipt: ¥{res.fare:.2f}")
+
+        date_input = st.text_input(
+            "Date",
+            value=str(row.get("Date") or ""),
+            placeholder="YYYY-MM-DD",
+            key=f"modal_date_{idx}_{rev}",
+        )
+        time_input = st.text_input(
+            "Pickup time (24h)",
+            value=str(row.get("Time") or ""),
+            placeholder="HH:MM",
+            key=f"modal_time_{idx}_{rev}",
+        )
+        raw_total = row.get("Total")
+        default_total = (
+            None
+            if (raw_total is None or (isinstance(raw_total, float) and math.isnan(raw_total)))
+            else float(raw_total)
+        )
+        total_input = st.number_input(
+            "Collected total (实收金额)",
+            value=default_total,
+            min_value=0.0,
+            step=0.01,
+            format="%.2f",
+            placeholder="0.00",
+            key=f"modal_total_{idx}_{rev}",
+        )
+
+        other_issues = [
+            i for i in range(len(live_rows)) if i != idx and _row_needs_check(live_rows[i])
+        ]
+
+        def _apply_modal_edits() -> None:
+            clean_date = normalize_date(date_input) if date_input.strip() else ""
+            clean_time = normalize_time(time_input) if time_input.strip() else ""
+            clean_total = normalize_amount(total_input) if total_input is not None else None
+            live_rows[idx] = {
+                "Date": clean_date if clean_date else date_input.strip(),
+                "Time": clean_time if clean_time else time_input.strip(),
+                "Total": clean_total,
+                "File Name": file_obj.name,
+            }
+            _commit_snapshot_to_base()
+
+        st.space("small")
+        with st.container(horizontal=True, horizontal_alignment="right"):
+            if idx > 0 and st.button(
+                "Previous",
+                icon=":material/arrow_back:",
+                key=f"modal_prev_{idx}_{rev}",
+            ):
+                _apply_modal_edits()
+                st.session_state["modal_idx"] = idx - 1
+                st.session_state["modal_rev"] += 1
+                st.rerun()
+
+            if other_issues and st.button(
+                "Save & next issue",
+                icon=":material/arrow_forward:",
+                key=f"modal_save_next_{idx}_{rev}",
+            ):
+                _apply_modal_edits()
+                st.session_state["modal_idx"] = other_issues[0]
+                st.session_state["modal_rev"] += 1
+                st.rerun()
+
+            if st.button(
+                "Save",
+                type="primary",
+                icon=":material/check:",
+                key=f"modal_save_{idx}_{rev}",
+            ):
+                _apply_modal_edits()
+                st.session_state["modal_idx"] = None
+                st.rerun()
+
+
+def _render_analytics_tab(live_rows: list[dict[str, Any]]) -> None:
+    """Render interactive ECharts trip spend and pickup-shift visualizations."""
+    valid_df = pd.DataFrame(live_rows)
+    valid_df["TotalNum"] = pd.to_numeric(valid_df["Total"], errors="coerce")
+
+    col_daily, col_shift = st.columns(2, gap="medium")
+
+    with col_daily:
+        with st.container(border=True, height="stretch"):
+            st.subheader("Daily trip spend", icon=":material/calendar_month:")
+            dated = valid_df[valid_df["Date"].astype(str).str.strip() != ""].copy()
+            if dated.empty or dated["TotalNum"].dropna().empty:
+                st.caption("Add dates and totals to see daily spend.")
+            else:
+                daily = (
+                    dated.groupby("Date", as_index=False)["TotalNum"]
+                    .sum()
+                    .rename(columns={"TotalNum": "Spend"})
+                    .sort_values("Date")
+                )
+                event = st.echarts_chart(
+                    {
+                        "tooltip": {"trigger": "axis", "valueFormatter": "¥%.2f"},
+                        "dataset": {"source": daily},
+                        "xAxis": {"type": "category"},
+                        "yAxis": {"type": "value", "name": "¥"},
+                        "series": [
+                            {
+                                "type": "bar",
+                                "name": "Spend",
+                                "selectedMode": "single",
+                                "encode": {"x": "Date", "y": "Spend"},
+                            }
+                        ],
+                    },
+                    height=270,
+                    on_select="rerun",
+                    key="daily_spend_chart",
+                    alt="Bar chart of total taxi spend grouped by trip date",
+                )
+                selected_dates: list[str] = []
+                for group in event.selection.selected:
+                    for i in group.get("data_indices", []):
+                        if 0 <= i < len(daily):
+                            selected_dates.append(str(daily.iloc[i]["Date"]))
+                if selected_dates:
+                    picked = selected_dates[0]
+                    day_trips = valid_df[valid_df["Date"] == picked][["Time", "Total", "File Name"]]
+                    st.caption(f"Trips on **{picked}** (click bar again to clear):")
+                    st.dataframe(
+                        day_trips,
+                        hide_index=True,
+                        alt=f"Taxi trips recorded on {picked}",
+                    )
+                else:
+                    st.caption("Click any date bar to filter trips for that day.")
+
+    with col_shift:
+        with st.container(border=True, height="stretch"):
+            st.subheader("Pickup time shifts", icon=":material/schedule:")
+            timed = valid_df[valid_df["Time"].astype(str).str.contains(":", na=False)].copy()
+            if timed.empty:
+                st.caption("Add pickup times to view shift breakdown.")
+            else:
+                def _shift_bucket(t: str) -> str:
+                    try:
+                        hour = int(t.split(":")[0])
+                    except ValueError:
+                        return "Other"
+                    if 5 <= hour < 11:
+                        return "Morning (05–11)"
+                    if 11 <= hour < 17:
+                        return "Midday (11–17)"
+                    if 17 <= hour < 22:
+                        return "Evening (17–22)"
+                    return "Night (22–05)"
+
+                shift_order = ["Morning (05–11)", "Midday (11–17)", "Evening (17–22)", "Night (22–05)"]
+                timed["Shift"] = timed["Time"].astype(str).map(_shift_bucket)
+                counts = (
+                    timed.groupby("Shift", as_index=False)
+                    .size()
+                    .rename(columns={"size": "Trips"})
+                )
+                counts["Shift"] = pd.Categorical(counts["Shift"], categories=shift_order, ordered=True)
+                counts = counts.sort_values("Shift")
+                counts["Shift"] = counts["Shift"].astype(str)
+
+                st.echarts_chart(
+                    {
+                        "tooltip": {"trigger": "axis"},
+                        "dataset": {"source": counts},
+                        "xAxis": {"type": "category"},
+                        "yAxis": {"type": "value", "minInterval": 1},
+                        "series": [
+                            {
+                                "type": "bar",
+                                "name": "Trips",
+                                "encode": {"x": "Shift", "y": "Trips"},
+                            }
+                        ],
+                    },
+                    height=270,
+                    alt="Bar chart showing number of taxi pickups across morning, midday, evening, and night shifts",
+                )
+                st.caption("Distribution of rides across daily driver shifts.")
+
+
+def _render_photo_wall_tab(active_files: list[Any], live_rows: list[dict[str, Any]], rotations: list[int]) -> None:
+    """Render a visual gallery of uploaded receipts with instant modal inspection."""
+    grid = st.grid(3, gap="medium")
+    for idx, file_obj in enumerate(active_files):
+        row = live_rows[idx]
+        needs_check = _row_needs_check(row)
+        rot = rotations[idx] if idx < len(rotations) else 0
+        img = load_image_safely(file_obj.getvalue(), rotation_degrees=rot)
+        thumb = ImageOps.fit(img, (480, 320))
+
+        with grid.cell():
+            with st.container(border=True, height="stretch"):
+                st.image(
+                    thumb,
+                    width="stretch",
+                    alt=f"Receipt thumbnail for {file_obj.name}",
+                )
+                if needs_check:
+                    st.badge("Needs check", icon=":material/warning:", color="orange")
+                else:
+                    st.badge("Ready", icon=":material/check_circle:", color="green")
+
+                st.markdown(f"**{file_obj.name}**")
+                date_str = str(row.get("Date") or "").strip() or "—"
+                time_str = str(row.get("Time") or "").strip() or "—"
+                raw_total = row.get("Total")
+                total_str = (
+                    "—"
+                    if (raw_total is None or (isinstance(raw_total, float) and math.isnan(raw_total)))
+                    else f"¥{float(raw_total):.2f}"
+                )
+                st.caption(f"{date_str} · {time_str} · {total_str}")
+                st.space("stretch")
+                if st.button(
+                    "Inspect & edit",
+                    icon=":material/edit:",
+                    key=f"gallery_inspect_{idx}",
+                    width="stretch",
+                ):
+                    _commit_snapshot_to_base()
+                    st.session_state["modal_idx"] = idx
+                    st.session_state["modal_rev"] += 1
+                    st.rerun()
 
 
 def main() -> None:
     _init_session_state()
 
-    header_col, settings_col = st.columns([5, 1], vertical_alignment="center")
-    with header_col:
-        st.title("Taxi receipt extractor")
-        st.caption("Upload taxi receipt photos, review extracted details, and download an Excel file.")
-    with settings_col:
-        config = _render_settings_popover()
+    st.html(HERO_BANNER_HTML)
 
-    # ------------------------------------------------------------------
-    # Step 1: Upload & Extract
-    # ------------------------------------------------------------------
-    with st.container(border=True):
-        st.subheader("1. Upload receipts")
+    # Top utility bar: sample-mode badge + scan settings
+    with st.container(horizontal=True, vertical_alignment="center"):
+        if st.session_state["demo_files"] is not None:
+            st.badge("Demo mode (3 sample receipts)", icon=":material/auto_awesome:", color="yellow")
+            if st.button("Exit demo", icon=":material/close:", key="exit_demo_btn"):
+                st.session_state["demo_files"] = None
+                st.session_state["upload_sig"] = None
+                st.session_state["results"] = None
+                st.session_state["rotations"] = []
+                st.session_state["editor_base_rows"] = []
+                st.session_state["live_rows"] = []
+                st.session_state["modal_idx"] = None
+                st.rerun()
+        with st.container(width="stretch", horizontal=True, horizontal_alignment="right"):
+            config = _render_settings_popover()
+
+    results: list[ExtractionResult] | None = st.session_state["results"]
+    has_results = results is not None
+
+    upload_container = (
+        st.expander("Upload or replace receipt photos", expanded=False, icon=":material/photo_library:")
+        if has_results
+        else st.container(border=True, key="upload_hero_card")
+    )
+
+    with upload_container:
+        if not has_results:
+            st.subheader("Drop your taxi receipts", icon=":material/cloud_upload:")
+
         uploaded_files = st.file_uploader(
-            "Select receipt images",
+            "Receipt images",
             type=SUPPORTED_EXTENSIONS,
             accept_multiple_files=True,
             label_visibility="collapsed",
@@ -159,250 +695,290 @@ def main() -> None:
             help="Supports PNG, JPG, JPEG, WEBP, BMP, TIF, and TIFF.",
         )
 
-        if not uploaded_files:
+        # Real uploads override demo mode
+        if uploaded_files and st.session_state["demo_files"] is not None:
+            st.session_state["demo_files"] = None
+
+        active_files: list[Any] = uploaded_files if uploaded_files else (st.session_state["demo_files"] or [])
+
+        if not active_files:
             st.session_state["upload_sig"] = None
             st.session_state["results"] = None
             st.session_state["rotations"] = []
-            st.session_state["editor_df"] = None
-            st.caption("Add one or more receipt images to get started.")
-            return
+            st.session_state["editor_base_rows"] = []
+            st.session_state["live_rows"] = []
+            st.session_state["modal_idx"] = None
 
-        current_sig = _file_signature(uploaded_files)
-        if st.session_state["upload_sig"] != current_sig:
-            st.session_state["upload_sig"] = current_sig
-            st.session_state["results"] = None
-            st.session_state["rotations"] = [0] * len(uploaded_files)
-            st.session_state["editor_df"] = None
+            with st.container(horizontal=True, vertical_alignment="center"):
+                if st.button(
+                    "Try 3 sample receipts",
+                    icon=":material/play_circle:",
+                    key="try_demo_btn",
+                ):
+                    demo = build_sample_receipts()
+                    st.session_state["demo_files"] = demo
+                    st.session_state["upload_sig"] = _file_signature(demo)
+                    _scan_batch(demo, config)
+                    st.rerun()
+                st.caption("No receipts nearby? Load 3 sample cab receipts to explore the scanner, analytics, and Excel export.")
+        else:
+            current_sig = _file_signature(active_files)
+            if st.session_state["upload_sig"] != current_sig:
+                st.session_state["upload_sig"] = current_sig
+                st.session_state["results"] = None
+                st.session_state["rotations"] = [0] * len(active_files)
+                st.session_state["editor_base_rows"] = []
+                st.session_state["live_rows"] = []
+                st.session_state["editor_version"] += 1
+                st.session_state["modal_idx"] = None
+                has_results = False
 
-        with st.container(horizontal=True, vertical_alignment="center"):
-            run_extraction = st.button(
-                "Extract receipts",
-                type="primary",
-                icon=":material/document_scanner:",
-                key="run_extraction_btn",
-            )
-            st.caption(f"{len(uploaded_files)} receipt(s) ready")
+            with st.container(horizontal=True, vertical_alignment="center"):
+                run_scan = st.button(
+                    "Re-scan all" if has_results else "Scan receipts",
+                    type="secondary" if has_results else "primary",
+                    icon=":material/document_scanner:",
+                    key="run_extraction_btn",
+                )
+                st.caption(f"{len(active_files)} receipt photo(s) ready")
 
-    if run_extraction:
-        if config.mode == "gemini" and not config.api_key:
-            st.error("Please add a Gemini API key in Settings or switch to Offline OCR.", title="API key required")
-            return
+            if run_scan:
+                if config.mode == "gemini" and not config.api_key:
+                    st.error("Add your Gemini API key in Scan settings or switch to Standard (offline).", title="API key required")
+                    return
+                _scan_batch(active_files, config)
+                st.rerun()
 
-        results: list[ExtractionResult] = []
-        progress = st.progress(0.0, text="Extracting receipts...")
-        rotations = st.session_state["rotations"]
-
-        for idx, file_obj in enumerate(uploaded_files):
-            progress.progress(
-                idx / len(uploaded_files),
-                text=f"Reading {idx + 1} of {len(uploaded_files)}: {file_obj.name}",
-            )
-            row_cfg = ExtractorConfig(
-                mode=config.mode,
-                api_key=config.api_key,
-                base_url=config.base_url,
-                model=config.model,
-                timeout_seconds=config.timeout_seconds,
-                rotation_degrees=rotations[idx] if idx < len(rotations) else 0,
-            )
-            res = extract_receipt(file_obj.getvalue(), file_name=file_obj.name, config=row_cfg)
-            if idx < len(rotations):
-                rotations[idx] = res.rotation_degrees
-            results.append(res)
-
-        progress.empty()
-        st.session_state["results"] = results
-        st.session_state["editor_df"] = _results_to_dataframe(results)
-
-    results: list[ExtractionResult] | None = st.session_state["results"]
+    # Empty state feature cards (avoid blank white space before first upload)
+    results = st.session_state["results"]
     if results is None:
+        st.space("small")
+        feat_grid = st.grid(3, gap="medium")
+        with feat_grid.cell():
+            with st.container(border=True, height="stretch"):
+                st.markdown("#### :material/directions_car: Driver-friendly scanning")
+                st.caption("Upload phone photos straight from the cab — sideways or rotated receipts are detected and straightened automatically.")
+        with feat_grid.cell():
+            with st.container(border=True, height="stretch"):
+                st.markdown("#### :material/verified: Smart fare vs. total guard")
+                st.caption("Separates meter fare (金额) from collected total (实收金额), strips red company stamps, and flags unclear digits.")
+        with feat_grid.cell():
+            with st.container(border=True, height="stretch"):
+                st.markdown("#### :material/insights: Analytics & one-click Excel")
+                st.caption("Explore daily trip spend and pickup shifts, fix flagged photos in a popup editor, and download clean `.xlsx` reports.")
         return
 
     # ------------------------------------------------------------------
-    # Summary & Step 2: Review & Download
+    # Active Results Workspace
     # ------------------------------------------------------------------
-    editor_df: pd.DataFrame = st.session_state["editor_df"]
     summary_slot = st.empty()
     st.space("small")
 
-    header_left, download_right = st.columns([3, 1], vertical_alignment="bottom")
-    with header_left:
-        st.subheader("2. Review & download")
-        st.caption("Click any Date, Time, or Total cell to edit before downloading.")
-    with download_right:
-        download_slot = st.empty()
-
-    edited_df = st.data_editor(
-        editor_df,
-        key="receipt_data_editor",
-        num_rows="fixed",
-        width="stretch",
-        hide_index=True,
-        disabled=["File Name"],
-        alt="Extracted taxi receipt table with Date, Time, Total, and File Name columns",
-        column_config={
-            "Date": st.column_config.TextColumn(
-                "Date",
-                help="Format: YYYY-MM-DD",
-            ),
-            "Time": st.column_config.TextColumn(
-                "Time",
-                help="Start time in 24-hour HH:MM format",
-            ),
-            "Total": st.column_config.NumberColumn(
-                "Total",
-                help="Collected amount (实收金额 / Total)",
-                min_value=0.0,
-                step=0.01,
-                format="%.2f",
-            ),
-            "File Name": st.column_config.TextColumn(
-                "File Name",
-                help="Original filename",
-            ),
-        },
+    tab_trips, tab_analytics, tab_gallery = st.tabs(
+        [
+            ":material/table_view: Trips & Quick Edit",
+            ":material/bar_chart: Trip Analytics",
+            ":material/photo_library: Photo Wall",
+        ],
+        on_change="rerun",
     )
 
-    review_flags = [bool(_format_missing_summary(edited_df.iloc[i])) for i in range(len(edited_df))]
-    review_count = sum(review_flags)
-    ok_count = len(results) - review_count
+    live_rows: list[dict[str, Any]] = st.session_state["live_rows"]
+
+    with tab_trips:
+        with st.container(horizontal=True, vertical_alignment="center"):
+            row_filter = st.segmented_control(
+                "Filter receipts",
+                options=["All", "Needs check", "Ready"],
+                default=st.session_state["active_filter"],
+                key="row_filter_control",
+                label_visibility="collapsed",
+            )
+            if not row_filter:
+                row_filter = "All"
+
+            if row_filter != st.session_state["active_filter"]:
+                _commit_snapshot_to_base()
+                st.session_state["active_filter"] = row_filter
+
+            search_term = st.text_input(
+                "Search trips",
+                placeholder="Search file or date...",
+                type="search",
+                live="300ms",
+                label_visibility="collapsed",
+                key="search_query",
+            )
+            check_next_slot = st.empty()
+            with st.container(width="stretch", horizontal=True, horizontal_alignment="right"):
+                download_slot = st.empty()
+
+        base_rows: list[dict[str, Any]] = st.session_state["editor_base_rows"]
+        query_lower = (search_term or "").strip().lower()
+
+        def _matches(row: dict[str, Any]) -> bool:
+            needs = _row_needs_check(row)
+            if row_filter == "Needs check" and not needs:
+                return False
+            if row_filter == "Ready" and needs:
+                return False
+            if query_lower:
+                hay = f"{row.get('File Name', '')} {row.get('Date', '')} {row.get('Time', '')}".lower()
+                if query_lower not in hay:
+                    return False
+            return True
+
+        displayed_indices = [i for i, r in enumerate(base_rows) if _matches(r)]
+        display_df = _build_editor_dataframe(base_rows, displayed_indices)
+
+        safe_filter_key = row_filter.replace(" ", "_")
+        editor_key = f"receipt_data_editor_{safe_filter_key}_{st.session_state['editor_version']}"
+        click_key = f"view_receipt_click_{safe_filter_key}_{st.session_state['editor_version']}"
+
+        if display_df.empty:
+            st.info("No trips match your current filter.", icon=":material/filter_alt_off:")
+            edited_df = display_df
+        else:
+            edited_df = st.data_editor(
+                display_df,
+                key=editor_key,
+                num_rows="fixed",
+                width="stretch",
+                hide_index=True,
+                disabled=["Status", "File Name"],
+                alt="Scanned taxi trips with status, date, pickup time, total, filename, and photo review action",
+                column_config={
+                    "Status": st.column_config.TextColumn("Status", width="small"),
+                    "Date": st.column_config.TextColumn("Date", help="Format: YYYY-MM-DD"),
+                    "Time": st.column_config.TextColumn("Pickup time", help="24-hour HH:MM"),
+                    "Total": st.column_config.NumberColumn(
+                        "Total",
+                        help="Collected amount (实收金额 / Total)",
+                        min_value=0.0,
+                        step=0.01,
+                        format="¥%.2f",
+                    ),
+                    "File Name": st.column_config.TextColumn("File Name"),
+                    "Photo": st.column_config.ButtonColumn(
+                        "Receipt",
+                        width="small",
+                        type="tertiary",
+                        on_click=_on_view_click,
+                        args=(displayed_indices, click_key),
+                        key=click_key,
+                    ),
+                },
+            )
+            st.caption("Click any cell to edit inline, or click **View** to open the receipt photo and rotate/re-scan.")
+
+        # Sync live edited cells back to live_rows without touching editor_base_rows
+        for pos, orig_idx in enumerate(displayed_indices):
+            if pos < len(edited_df):
+                erow = edited_df.iloc[pos]
+                raw_total = erow["Total"]
+                live_rows[orig_idx] = {
+                    "Date": str(erow["Date"] or "").strip(),
+                    "Time": str(erow["Time"] or "").strip(),
+                    "Total": None if pd.isna(raw_total) else float(raw_total),
+                    "File Name": str(erow["File Name"]),
+                }
+
+    # Compute live KPI metrics and Excel bytes from live_rows
+    issue_indices = [i for i, r in enumerate(live_rows) if _row_needs_check(r)]
+    review_count = len(issue_indices)
+    ok_count = len(live_rows) - review_count
+    valid_totals = [
+        float(r["Total"])
+        for r in live_rows
+        if r.get("Total") is not None and not (isinstance(r["Total"], float) and math.isnan(r["Total"]))
+    ]
+    total_sum = sum(valid_totals)
+    avg_fare = (total_sum / len(valid_totals)) if valid_totals else 0.0
+    ready_pct = (100.0 * ok_count / len(live_rows)) if live_rows else 0.0
 
     with summary_slot.container():
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Receipts", len(results), border=True, height="stretch")
-        m2.metric("Complete", ok_count, border=True, height="stretch")
-        m3.metric("Needs review", review_count, border=True, height="stretch")
+        kpi_grid = st.grid(4, gap="small")
+        kpi_grid.metric(
+            "Total trips",
+            len(live_rows),
+            delta="Batch loaded",
+            delta_color="off",
+            delta_arrow="off",
+            icon=":material/local_taxi:",
+            border=True,
+            height="stretch",
+        )
+        kpi_grid.metric(
+            "Verified ready",
+            ok_count,
+            delta=f"{ready_pct:.0f}% complete",
+            delta_color="green" if ok_count == len(live_rows) else "off",
+            delta_arrow="off",
+            icon=":material/check_circle:",
+            border=True,
+            height="stretch",
+        )
+        kpi_grid.metric(
+            "Needs check",
+            review_count,
+            delta="Action needed" if review_count > 0 else "All clear",
+            delta_color="orange" if review_count > 0 else "green",
+            delta_arrow="off",
+            icon=":material/rate_review:",
+            border=True,
+            height="stretch",
+        )
+        kpi_grid.metric(
+            "Collected total",
+            f"¥{total_sum:,.2f}",
+            delta=f"Avg ¥{avg_fare:.2f}/trip",
+            delta_color="off",
+            delta_arrow="off",
+            chart_data=valid_totals if len(valid_totals) >= 2 else None,
+            chart_type="bar",
+            icon=":material/payments:",
+            border=True,
+            height="stretch",
+        )
 
-    rows_for_export = edited_df[OUTPUT_COLUMNS].to_dict(orient="records")
-    sanitized_rows, export_warnings = sanitize_rows_for_export(rows_for_export)
+    if review_count > 0:
+        if check_next_slot.button(
+            f"Check {review_count} issue{'s' if review_count > 1 else ''}",
+            icon=":material/rate_review:",
+            key="check_next_issue_btn",
+        ):
+            _commit_snapshot_to_base()
+            st.session_state["modal_idx"] = issue_indices[0]
+            st.session_state["modal_rev"] += 1
+
+    sanitized_rows, export_warnings = sanitize_rows_for_export(live_rows)
     xlsx_bytes = export_rows_to_xlsx(sanitized_rows)
-
     download_slot.download_button(
-        label="Download Excel (.xlsx)",
+        label="Download Excel",
         data=xlsx_bytes,
         file_name="taxi_receipts_extracted.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
         icon=":material/download:",
-        width="stretch",
         key="download_xlsx_btn",
     )
 
     if export_warnings:
-        for warn in export_warnings:
-            st.warning(warn, icon=":material/warning:")
+        with tab_trips:
+            for warn in export_warnings:
+                st.warning(warn, icon=":material/warning:")
 
-    # ------------------------------------------------------------------
-    # Optional visual receipt checker for missing/unclear rows
-    # ------------------------------------------------------------------
-    with st.expander("Check receipt photos", expanded=(review_count > 0), icon=":material/image_search:"):
-        sel_col, toggle_col = st.columns([3, 1], vertical_alignment="bottom")
-        with toggle_col:
-            filter_review_only = st.toggle(
-                "Needs review only",
-                value=(review_count > 0),
-                disabled=(review_count == 0),
-                key="filter_review_only",
-            )
+    if tab_analytics.open:
+        with tab_analytics:
+            _render_analytics_tab(live_rows)
 
-        candidate_indices = [
-            i for i in range(len(results)) if (not filter_review_only or review_flags[i])
-        ]
+    if tab_gallery.open:
+        with tab_gallery:
+            _render_photo_wall_tab(active_files, live_rows, st.session_state["rotations"])
 
-        if not candidate_indices:
-            st.success("All receipts have complete Date, Time, and Total.", icon=":material/check_circle:")
-            return
-
-        with sel_col:
-            selected_idx = st.selectbox(
-                "Receipt",
-                options=candidate_indices,
-                key="selected_receipt_idx",
-                format_func=lambda i: (
-                    f"{results[i].file_name} — {'Needs review' if review_flags[i] else 'Complete'}"
-                ),
-            )
-
-        selected_file = uploaded_files[selected_idx]
-        selected_res = results[selected_idx]
-        rotations = st.session_state["rotations"]
-        current_rot = rotations[selected_idx]
-
-        img_col, info_col = st.columns([1.2, 1.0])
-        with img_col:
-            view_mode = st.segmented_control(
-                "Image view",
-                options=["Original", "Stamp-free", "High contrast"],
-                default="Original",
-                key=f"view_mode_{selected_idx}",
-                label_visibility="collapsed",
-            )
-            if not view_mode:
-                view_mode = "Original"
-
-            prepared = prepare_receipt_images(selected_file.getvalue(), rotation_degrees=current_rot)
-            if view_mode == "Original":
-                img_to_show = load_image_safely(selected_file.getvalue(), rotation_degrees=current_rot)
-            elif view_mode == "Stamp-free":
-                img_to_show = prepared.ocr_variants[1][1]
-            else:
-                img_to_show = prepared.ocr_variants[2][1]
-
-            st.image(
-                img_to_show,
-                caption=selected_file.name,
-                width="stretch",
-                alt=f"Receipt photo for {selected_file.name}",
-            )
-
-            with st.container(horizontal=True):
-                if st.button("Rotate 90°", icon=":material/rotate_right:", key=f"rot_btn_{selected_idx}"):
-                    rotations[selected_idx] = (current_rot + 90) % 360
-                    st.session_state["editor_df"] = edited_df.copy()
-                    st.rerun()
-                if st.button("Re-extract", icon=":material/refresh:", key=f"reextract_{selected_idx}"):
-                    row_cfg = ExtractorConfig(
-                        mode=config.mode,
-                        api_key=config.api_key,
-                        base_url=config.base_url,
-                        model=config.model,
-                        timeout_seconds=config.timeout_seconds,
-                        rotation_degrees=rotations[selected_idx],
-                    )
-                    updated_res = extract_receipt(
-                        selected_file.getvalue(),
-                        file_name=selected_file.name,
-                        config=row_cfg,
-                    )
-                    results[selected_idx] = updated_res
-                    current_rows = edited_df[OUTPUT_COLUMNS].to_dict(orient="records")
-                    current_rows[selected_idx] = updated_res.to_row()
-                    st.session_state["editor_df"] = _rows_to_dataframe(current_rows)
-                    st.rerun()
-
-        with info_col:
-            current_row = edited_df.iloc[selected_idx]
-            with st.container(border=True):
-                st.markdown(f"**{current_row['File Name']}**")
-                c1, c2, c3 = st.columns(3)
-                c1.metric("Date", str(current_row["Date"]).strip() or "—")
-                c2.metric("Time", str(current_row["Time"]).strip() or "—")
-                total_display = "—" if pd.isna(current_row["Total"]) else f"{float(current_row['Total']):.2f}"
-                c3.metric("Total", total_display)
-
-            missing_notes = _format_missing_summary(current_row)
-            if missing_notes:
-                st.warning("\n".join(f"- {note}" for note in missing_notes), title="Missing or unclear fields")
-            else:
-                st.success("All fields look complete.", icon=":material/check_circle:")
-
-            if selected_res.fare is not None and (
-                pd.isna(current_row["Total"]) or abs(float(current_row["Total"]) - selected_res.fare) > 1e-6
-            ):
-                st.info(
-                    f"Receipt also shows base Fare (金额): {selected_res.fare:.2f}",
-                    icon=":material/info:",
-                )
+    modal_idx = st.session_state.get("modal_idx")
+    if modal_idx is not None and 0 <= modal_idx < len(active_files):
+        _render_receipt_modal(modal_idx, active_files, config)
 
 
 if __name__ == "__main__":
