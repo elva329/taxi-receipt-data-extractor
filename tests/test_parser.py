@@ -17,6 +17,10 @@ class TestFieldNormalizers(unittest.TestCase):
         self.assertEqual(normalize_date("2024/5/2"), "2024-05-02")
         self.assertEqual(normalize_date("2024年05月12日"), "2024-05-12")
         self.assertEqual(normalize_date("24-05-12"), "2024-05-12")
+        self.assertEqual(normalize_date("17.09.03"), "2017-09-03")
+        self.assertEqual(normalize_date("2017 09 03"), "2017-09-03")
+        self.assertEqual(normalize_date("2017-10-2118:02"), "2017-10-21")
+        self.assertEqual(normalize_date("日期 20171021", allow_compact_yyyymmdd=True), "2017-10-21")
         self.assertEqual(normalize_date("2024-02-30"), "")  # invalid calendar date
         self.assertEqual(normalize_date("2024-05-??"), "")  # uncertain
         self.assertEqual(normalize_date("05-12"), "")  # missing year
@@ -28,6 +32,8 @@ class TestFieldNormalizers(unittest.TestCase):
         self.assertEqual(normalize_time("14:23-14:48"), "14:23")
         self.assertEqual(normalize_time("14:23 ~ 14:48"), "14:23")
         self.assertEqual(normalize_time("09:05:12-09:30:00"), "09:05")
+        self.assertEqual(normalize_time("2017-10-2118:02"), "18:02")
+        self.assertEqual(normalize_time("14;23"), "14:23")
         self.assertEqual(normalize_time("25:10"), "")  # invalid hour
         self.assertEqual(normalize_time("14:??"), "")  # uncertain
         self.assertEqual(normalize_time("2:30 PM"), "")  # ambiguous 12h
@@ -113,6 +119,33 @@ class TestParseOcrLines(unittest.TestCase):
         ]
         lines = group_ocr_boxes_into_lines(items, min_score=0.45)
         self.assertEqual(lines, ["日期 2024-08-09", "实收金额 36.00"])
+
+    def test_rejects_zero_total_and_non_total_next_line(self) -> None:
+        lines = [
+            "车号 京B12345 2017-10-21",
+            "10:32",
+            "下车 10:55",
+            "金额 28.00",
+            "实收金额",
+            "燃油附加 0.00",
+        ]
+        res = parse_ocr_lines(lines, file_name="zero_guard.jpg")
+        self.assertEqual(res.date, "2017-10-21")
+        self.assertEqual(res.time, "10:32")
+        self.assertIsNone(res.total)
+        self.assertEqual(res.fare, 28.0)
+
+    def test_sequential_unlabeled_times_and_ocr_total_label_variant(self) -> None:
+        lines = [
+            "2017-10-2118:02",
+            "18:24",
+            "实收全额 17.56",
+        ]
+        res = parse_ocr_lines(lines, file_name="taxi_0018.jpg")
+        self.assertEqual(res.date, "2017-10-21")
+        self.assertEqual(res.time, "18:02")
+        self.assertEqual(res.total, 17.56)
+        self.assertEqual(res.status, "ok")
 
 
 if __name__ == "__main__":

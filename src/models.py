@@ -21,6 +21,7 @@ class ExtractionResult:
     warnings: list[str] = field(default_factory=list)
     raw_text: str = ""
     backend: str = ""
+    rotation_degrees: int = 0
 
     def to_row(self) -> dict[str, object]:
         """Convert to a dictionary matching the exact required output column order."""

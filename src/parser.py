@@ -18,24 +18,38 @@ WAIT_TIME_KEYWORDS = ("等候", "等待", "wait", "时长", "历时")
 # Labels that denote drop-off / end time rather than pick-up / start time.
 END_TIME_ONLY_KEYWORDS = ("下车", "结束", "到达", "end", "off")
 
-# Labels that denote pick-up / start time.
-START_TIME_KEYWORDS = ("上车", "起始", "开始", "start", "from", "on")
+# Labels that denote pick-up / start time (including common OCR character confusions of 上车).
+START_TIME_KEYWORDS = ("上车", "上东", "上牛", "上军", "起始", "开始", "start", "from", "on")
 
 # Labels that denote general trip time (often a range like 08:15-08:42).
 TIME_LINE_KEYWORDS = ("时间", "time", "乘车时间")
 
-# Labels that denote date.
-DATE_LINE_KEYWORDS = ("日期", "date", "乘车日期", "开票日期")
+# Labels that denote date (primary trip/receipt date vs secondary invoice print date).
+PRIMARY_DATE_KEYWORDS = ("乘车日期", "用车日期", "打车日期", "日期", "trip date", "date")
+SECONDARY_DATE_KEYWORDS = ("开票日期", "打印日期")
+DATE_LINE_KEYWORDS = PRIMARY_DATE_KEYWORDS + SECONDARY_DATE_KEYWORDS
 
 # Labels to exclude when scanning for dates (invoice codes, plate numbers, phone numbers).
 DATE_EXCLUDE_KEYWORDS = ("代码", "号码", "车号", "电话", "tel", "no.", "发票号", "证号")
+_DATE_EXCLUDE_SEGMENT_RE = re.compile(
+    r"(?:发票代码|发票号码|税号|代码|号码|车号|电话|证号|tel|no\.)\s*[:：]?\s*[A-Za-z0-9·-]+",
+    re.IGNORECASE,
+)
 
 # Collected amount labels (Total / 实收金额) - highest priority.
 TOTAL_LABEL_PATTERNS = (
-    re.compile(r"实\s*收\s*金\s*额", re.IGNORECASE),
+    re.compile(r"实\s*[收枚攻放]\s*[金全余]\s*[额领锁]", re.IGNORECASE),
+    re.compile(r"[买实]\s*收\s*[金全]\s*[额领]", re.IGNORECASE),
     re.compile(r"实\s*付\s*金\s*额", re.IGNORECASE),
-    re.compile(r"实\s*收", re.IGNORECASE),
+    re.compile(r"实\s*收\s*款", re.IGNORECASE),
+    re.compile(r"实\s*付\s*款", re.IGNORECASE),
+    re.compile(r"价\s*税\s*合\s*计", re.IGNORECASE),
+    re.compile(r"合\s*计\s*金\s*额", re.IGNORECASE),
+    re.compile(r"应\s*付\s*金\s*额", re.IGNORECASE),
+    re.compile(r"总\s*金\s*额", re.IGNORECASE),
+    re.compile(r"实\s*[收枚]\s*(?=[:：\d¥￥元RMB]|$)", re.IGNORECASE),
     re.compile(r"实\s*付", re.IGNORECASE),
+    re.compile(r"合\s*计", re.IGNORECASE),
     re.compile(r"\btotal\b", re.IGNORECASE),
 )
 
@@ -47,7 +61,26 @@ FARE_LABEL_PATTERNS = (
 )
 
 # Amount patterns that must not be treated as collected Total.
-NON_TOTAL_AMOUNT_KEYWORDS = ("单价", "里程", "燃油", "附加", "空驶", "等候", "找零", "折扣", "price", "dist")
+NON_TOTAL_AMOUNT_KEYWORDS = (
+    "单价",
+    "里程",
+    "燃油",
+    "附加",
+    "空驶",
+    "等候",
+    "找零",
+    "折扣",
+    "优惠",
+    "卡扣",
+    "卡原额",
+    "卡余额",
+    "余额",
+    "补贴",
+    "税额",
+    "不含税",
+    "price",
+    "dist",
+)
 
 CURRENCY_AND_SPACE_RE = re.compile(r"[¥￥$元\s]|RMB|CNY", re.IGNORECASE)
 THOUSANDS_COMMA_RE = re.compile(r"^\d{1,3}(,\d{3})+(\.\d+)?$")
@@ -61,7 +94,7 @@ def _contains_uncertainty(text: str) -> bool:
     return any(marker in lowered for marker in UNCERTAIN_MARKERS)
 
 
-def normalize_date(value: Any) -> str:
+def normalize_date(value: Any, *, allow_compact_yyyymmdd: bool = False) -> str:
     """
     Validate and normalize a date value to 'YYYY-MM-DD'.
 
@@ -79,29 +112,48 @@ def normalize_date(value: Any) -> str:
         return ""
 
     # Standardize full-width digits/punctuation if present.
-    text = text.translate(str.maketrans("０１２３４５６７８９／．－", "0123456789/.-"))
+    text = text.translate(str.maketrans("０１２３４５６７８９／．－，＿", "0123456789/.-,_"))
+
+    trailing_boundary = r"(?=(?:\s*(?:[01]?\d|2[0-3])\s*[:：;][0-5]\d)|\D|$)"
 
     # Match 4-digit year formats: YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD, YYYY年M月D日
     m4 = re.search(
-        r"(?<!\d)(20\d{2}|19\d{2})\s*[-/.年]\s*(0?[1-9]|1[0-2])\s*[-/.月]\s*(0?[1-9]|[12]\d|3[01])\s*日?(?!\d)",
+        rf"(?<!\d)(20\d{{2}}|19\d{{2}})\s*[-/.·_,年]\s*(0?[1-9]|1[0-2])\s*[-/.·_,月]\s*(0?[1-9]|[12]\d|3[01])\s*日?{trailing_boundary}",
         text,
     )
     if m4:
         year, month, day = int(m4.group(1)), int(m4.group(2)), int(m4.group(3))
     else:
-        # Match unambiguous 2-digit year format on Chinese receipts: YY-MM-DD or YY/MM/DD
-        m2 = re.search(
-            r"(?<!\d)(\d{2})\s*[-/年]\s*(0?[1-9]|1[0-2])\s*[-/月]\s*(0?[1-9]|[12]\d|3[01])\s*日?(?!\d)",
+        # Match space-separated 4-digit year date when punctuation faded out: YYYY MM DD
+        m4_space = re.search(
+            rf"(?<!\d)(20\d{{2}})\s+(0?[1-9]|1[0-2])\s+(0?[1-9]|[12]\d|3[01]){trailing_boundary}",
             text,
         )
-        if not m2:
-            return ""
-        yy = int(m2.group(1))
-        # Reject clearly non-year prefixes; Beijing taxi receipts are 2000-2039.
-        if yy > 39:
-            return ""
-        year = 2000 + yy
-        month, day = int(m2.group(2)), int(m2.group(3))
+        if m4_space:
+            year, month, day = int(m4_space.group(1)), int(m4_space.group(2)), int(m4_space.group(3))
+        else:
+            # Match unambiguous 2-digit year format on Chinese receipts: YY-MM-DD, YY/MM/DD, YY.MM.DD
+            m2 = re.search(
+                rf"(?<!\d)(\d{{2}})\s*[-/.·年]\s*(0?[1-9]|1[0-2])\s*[-/.·月]\s*(0?[1-9]|[12]\d|3[01])\s*日?{trailing_boundary}",
+                text,
+            )
+            if m2:
+                yy = int(m2.group(1))
+                # Reject clearly non-year prefixes; Beijing taxi receipts are 2000-2039.
+                if yy > 39:
+                    return ""
+                year = 2000 + yy
+                month, day = int(m2.group(2)), int(m2.group(3))
+            elif allow_compact_yyyymmdd:
+                m8 = re.search(
+                    rf"(?<!\d)(20[0-3]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01]){trailing_boundary}",
+                    text,
+                )
+                if not m8:
+                    return ""
+                year, month, day = int(m8.group(1)), int(m8.group(2)), int(m8.group(3))
+            else:
+                return ""
 
     try:
         parsed = dt.date(year, month, day)
@@ -131,7 +183,11 @@ def normalize_time(value: Any) -> str:
     if not text or _contains_uncertainty(text):
         return ""
 
-    text = text.translate(str.maketrans("０１２３４５６７８９：～—－", "0123456789:~--"))
+    text = text.translate(str.maketrans("０１２３４５６７８９：～—–－；", "0123456789:~---;"))
+    # Strip a leading printed date (even without separating space, e.g. '2017-10-2118:02')
+    text = re.sub(r"^\s*(?:20\d{2}|19\d{2}|\d{2})\s*[-/.·年]\s*\d{1,2}\s*[-/.·月]\s*\d{1,2}\s*日?\s*", " ", text)
+    # Normalize semicolon OCR misread inside HH;MM
+    text = re.sub(r"(?<!\d)([01]?\d|2[0-3])\s*;\s*([0-5]\d)(?!\d)", r"\1:\2", text)
 
     # Reject ambiguous 12-hour strings lacking explicit 24h clarity unless no AM/PM conflict.
     if re.search(r"\b(am|pm)\b", text, re.IGNORECASE):
@@ -219,6 +275,7 @@ def normalize_amount(value: Any) -> Optional[float]:
 def _extract_amounts_from_text(text: str) -> list[float]:
     """Extract clean monetary numbers from a single line of receipt text."""
     normalized = text.translate(str.maketrans("０１２３４５６７８９．，", "0123456789.,"))
+    normalized = re.sub(r"(\d)\s*\.\s*(\d{1,2})", r"\1.\2", normalized)
     candidates = re.findall(r"(?:[¥￥]|RMB|CNY)?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*元?", normalized, re.IGNORECASE)
     results: list[float] = []
     for raw in candidates:
@@ -230,7 +287,14 @@ def _extract_amounts_from_text(text: str) -> list[float]:
 
 def _has_any_keyword(text: str, keywords: tuple[str, ...]) -> bool:
     lowered = text.lower()
-    return any(kw in lowered for kw in keywords)
+    for kw in keywords:
+        if kw.isascii():
+            # Require word boundary at start so e.g. 'on' does not match 'station' or 'phone'.
+            if re.search(rf"(?<![a-z]){re.escape(kw)}(?![a-z])", lowered):
+                return True
+        elif kw in lowered:
+            return True
+    return False
 
 
 def _match_any_pattern(text: str, patterns: tuple[re.Pattern[str], ...]) -> Optional[re.Match[str]]:
@@ -332,32 +396,53 @@ def parse_ocr_lines(
         )
 
     # --- 1. Extract Date ---
-    labeled_dates: list[str] = []
+    primary_labeled_dates: list[str] = []
+    secondary_labeled_dates: list[str] = []
     unlabeled_dates: list[str] = []
 
-    for line in clean_lines:
-        if _has_any_keyword(line, DATE_EXCLUDE_KEYWORDS) and not _has_any_keyword(line, DATE_LINE_KEYWORDS):
-            continue
-        parsed_date = normalize_date(line)
+    for idx, line in enumerate(clean_lines):
+        has_primary_date_kw = _has_any_keyword(line, PRIMARY_DATE_KEYWORDS)
+        has_secondary_date_kw = _has_any_keyword(line, SECONDARY_DATE_KEYWORDS)
+        has_any_date_kw = has_primary_date_kw or has_secondary_date_kw
+
+        candidate_line = line
+        if _has_any_keyword(line, DATE_EXCLUDE_KEYWORDS):
+            # Strip excluded tokens/codes (e.g. plate/phone on the same row) without discarding a valid date.
+            candidate_line = _DATE_EXCLUDE_SEGMENT_RE.sub(" ", line)
+
+        parsed_date = normalize_date(candidate_line, allow_compact_yyyymmdd=has_any_date_kw)
+        if not parsed_date and has_any_date_kw and idx + 1 < len(clean_lines):
+            next_line = clean_lines[idx + 1]
+            if not _has_any_keyword(next_line, DATE_EXCLUDE_KEYWORDS):
+                parsed_date = normalize_date(next_line, allow_compact_yyyymmdd=True)
+
         if not parsed_date:
             continue
-        if _has_any_keyword(line, DATE_LINE_KEYWORDS):
-            labeled_dates.append(parsed_date)
+
+        if has_primary_date_kw:
+            primary_labeled_dates.append(parsed_date)
+        elif has_secondary_date_kw:
+            secondary_labeled_dates.append(parsed_date)
         else:
             unlabeled_dates.append(parsed_date)
 
-    unique_labeled_dates = list(dict.fromkeys(labeled_dates))
+    unique_primary_dates = list(dict.fromkeys(primary_labeled_dates))
+    unique_secondary_dates = list(dict.fromkeys(secondary_labeled_dates))
     unique_unlabeled_dates = list(dict.fromkeys(unlabeled_dates))
 
     date_value = ""
-    if len(unique_labeled_dates) == 1:
-        date_value = unique_labeled_dates[0]
-    elif len(unique_labeled_dates) > 1:
-        warnings.append(f"Conflicting labeled dates found ({', '.join(unique_labeled_dates)}); left Date blank.")
+    if len(unique_primary_dates) == 1:
+        date_value = unique_primary_dates[0]
+    elif len(unique_primary_dates) > 1:
+        warnings.append(f"Conflicting trip dates found ({', '.join(unique_primary_dates)}); left Date blank.")
+    elif len(unique_secondary_dates) == 1 and not unique_unlabeled_dates:
+        date_value = unique_secondary_dates[0]
     elif len(unique_unlabeled_dates) == 1:
         date_value = unique_unlabeled_dates[0]
     elif len(unique_unlabeled_dates) > 1:
         warnings.append(f"Multiple candidate dates found ({', '.join(unique_unlabeled_dates)}); left Date blank.")
+    elif len(unique_secondary_dates) == 1:
+        date_value = unique_secondary_dates[0]
     else:
         warnings.append("Date could not be read reliably.")
 
@@ -365,9 +450,11 @@ def parse_ocr_lines(
     start_times: list[str] = []
     range_times: list[str] = []
     labeled_times: list[str] = []
+    unlabeled_times: list[tuple[int, str]] = []
+    end_time_line_indices: list[int] = []
     saw_end_time_only = False
 
-    for line in clean_lines:
+    for idx, line in enumerate(clean_lines):
         if _has_any_keyword(line, WAIT_TIME_KEYWORDS):
             continue
 
@@ -376,16 +463,20 @@ def parse_ocr_lines(
         has_time_kw = _has_any_keyword(line, TIME_LINE_KEYWORDS)
 
         # Check explicit time range on any non-waiting line.
-        normalized_line = line.translate(str.maketrans("０１２３４５６７８９：～—－", "0123456789:~--"))
+        normalized_line = line.translate(str.maketrans("０１２３４５６７８９：～—–－；", "0123456789:~---;"))
         has_range_syntax = bool(
             re.search(
-                r"(?<!\d)(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d(?:\s*:\s*[0-5]\d)?\s*[-~至到/]\s*(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d",
+                r"(?<!\d)(?:[01]?\d|2[0-3])\s*[:;]\s*[0-5]\d(?:\s*:\s*[0-5]\d)?\s*[-~至到/]\s*(?:[01]?\d|2[0-3])\s*[:;]\s*[0-5]\d",
                 normalized_line,
             )
         )
 
         if has_start_kw:
             t = normalize_time(line)
+            if not t and idx + 1 < len(clean_lines):
+                next_line = clean_lines[idx + 1]
+                if not _has_any_keyword(next_line, END_TIME_ONLY_KEYWORDS + WAIT_TIME_KEYWORDS):
+                    t = normalize_time(next_line)
             if t:
                 start_times.append(t)
             continue
@@ -393,6 +484,7 @@ def parse_ocr_lines(
         if has_end_kw and not has_start_kw and not has_range_syntax:
             if normalize_time(line):
                 saw_end_time_only = True
+                end_time_line_indices.append(idx)
             continue
 
         if has_range_syntax:
@@ -403,8 +495,18 @@ def parse_ocr_lines(
 
         if has_time_kw:
             t = normalize_time(line)
+            if not t and idx + 1 < len(clean_lines):
+                next_line = clean_lines[idx + 1]
+                if not _has_any_keyword(next_line, END_TIME_ONLY_KEYWORDS + WAIT_TIME_KEYWORDS):
+                    t = normalize_time(next_line)
             if t:
                 labeled_times.append(t)
+            continue
+
+        # Fallback: capture standalone/date-paired HH:MM (e.g. when 上车/时间 label is faded/stamped).
+        t = normalize_time(line)
+        if t:
+            unlabeled_times.append((idx, t))
 
     time_value = ""
     if len(dict.fromkeys(start_times)) == 1:
@@ -413,7 +515,24 @@ def parse_ocr_lines(
         time_value = range_times[0]
     elif len(dict.fromkeys(labeled_times)) == 1 and not saw_end_time_only:
         time_value = labeled_times[0]
-    else:
+    elif unlabeled_times:
+        unique_unlabeled = list(dict.fromkeys(t for _, t in unlabeled_times))
+        if saw_end_time_only and end_time_line_indices:
+            first_end_idx = min(end_time_line_indices)
+            pre_end = list(dict.fromkeys(t for line_idx, t in unlabeled_times if line_idx < first_end_idx))
+            if len(pre_end) == 1:
+                time_value = pre_end[0]
+        elif not saw_end_time_only and len(unique_unlabeled) == 1:
+            time_value = unique_unlabeled[0]
+        elif not saw_end_time_only and len(unique_unlabeled) == 2:
+            # Two sequential unlabeled times (typically 上车 above 下车 when labels are obscured).
+            t1_h, t1_m = map(int, unique_unlabeled[0].split(":"))
+            t2_h, t2_m = map(int, unique_unlabeled[1].split(":"))
+            diff_mins = (t2_h * 60 + t2_m) - (t1_h * 60 + t1_m)
+            if 0 < diff_mins <= 360:
+                time_value = unique_unlabeled[0]
+
+    if not time_value:
         if saw_end_time_only and not start_times and not range_times:
             warnings.append("Only drop-off/end time was readable; start time left blank.")
         elif len(dict.fromkeys(start_times + range_times + labeled_times)) > 1:
@@ -424,6 +543,12 @@ def parse_ocr_lines(
     # --- 3. Extract Total (实收金额 / Total) vs Fare (金额 / Fare) ---
     total_candidates: list[float] = []
     fare_candidates: list[float] = []
+    saw_zero_total = False
+
+    def _is_pure_amount_line(text: str) -> bool:
+        stripped = text.translate(str.maketrans("０１２３４５６７８９．，", "0123456789.,"))
+        stripped = CURRENCY_AND_SPACE_RE.sub("", stripped).strip()
+        return bool(re.fullmatch(r"\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?", stripped))
 
     for idx, line in enumerate(clean_lines):
         total_match = _match_any_pattern(line, TOTAL_LABEL_PATTERNS)
@@ -433,10 +558,19 @@ def parse_ocr_lines(
             if not vals and idx + 1 < len(clean_lines):
                 # Sometimes the label and its number wrap across adjacent OCR lines.
                 next_line = clean_lines[idx + 1]
-                if not _match_any_pattern(next_line, FARE_LABEL_PATTERNS):
+                if (
+                    not _match_any_pattern(next_line, FARE_LABEL_PATTERNS)
+                    and not _has_any_keyword(next_line, NON_TOTAL_AMOUNT_KEYWORDS + WAIT_TIME_KEYWORDS)
+                    and not _match_any_pattern(next_line, TOTAL_LABEL_PATTERNS)
+                ):
                     vals = _extract_amounts_from_text(next_line)
+            if not vals and idx - 1 >= 0 and _is_pure_amount_line(clean_lines[idx - 1]):
+                vals = _extract_amounts_from_text(clean_lines[idx - 1])
             if len(vals) == 1:
-                total_candidates.append(vals[0])
+                if vals[0] <= 0:
+                    saw_zero_total = True
+                else:
+                    total_candidates.append(vals[0])
             elif len(vals) > 1:
                 warnings.append("Multiple numbers near Total/实收金额; skipped ambiguous Total.")
             continue
@@ -448,7 +582,7 @@ def parse_ocr_lines(
         if fare_match:
             after_label = line[fare_match.end() :]
             vals = _extract_amounts_from_text(after_label)
-            if len(vals) == 1:
+            if len(vals) == 1 and vals[0] > 0:
                 fare_candidates.append(vals[0])
 
     total_value: Optional[float] = None
@@ -460,7 +594,13 @@ def parse_ocr_lines(
     elif len(unique_totals) > 1:
         warnings.append(f"Conflicting Total/实收金额 values found ({unique_totals}); left Total blank.")
     else:
-        if fare_value is not None:
+        if saw_zero_total and fare_value is not None:
+            warnings.append(
+                f"Read 0.00 near Total while Fare is {fare_value:.2f}; left Total blank for review."
+            )
+        elif saw_zero_total:
+            warnings.append("Read 0.00 near Total (likely surcharge/change/occluded field); left Total blank.")
+        elif fare_value is not None:
             warnings.append(
                 f"Detected 金额/Fare ({fare_value:.2f}) but could not reliably read 实收金额/Total; left Total blank."
             )

@@ -1,11 +1,18 @@
 """Unit tests for Vision LLM parsing, multi-variant consensus, and preprocessing."""
 
 import io
+from types import SimpleNamespace
 import unittest
 
 from PIL import Image
 
-from src.extractor import _build_vlm_result, _extract_json_object, _merge_variant_results, extract_receipt
+from src.extractor import (
+    _build_vlm_result,
+    _extract_json_object,
+    _merge_variant_results,
+    _normalize_rapidocr_output,
+    extract_receipt,
+)
 from src.models import ExtractionResult
 from src.preprocessing import prepare_receipt_images
 
@@ -38,6 +45,19 @@ class TestExtractorHelpers(unittest.TestCase):
         self.assertEqual(merged.status, "needs_review")
         self.assertTrue(any("Conflicting Total" in w for w in merged.warnings))
 
+    def test_merge_variant_results_accepts_two_of_three_majority(self) -> None:
+        v1 = ExtractionResult(file_name="s.jpg", date="2024-05-02", time="08:15", total=36.5)
+        v2 = ExtractionResult(file_name="s.jpg", date="2024-06-02", time="08:15", total=38.5)
+        v3 = ExtractionResult(file_name="s.jpg", date="2024-05-02", time="08:15", total=36.5)
+        merged = _merge_variant_results(
+            [("original", v1), ("red_stamp_suppressed", v2), ("faded_enhanced", v3)],
+            file_name="s.jpg",
+        )
+        self.assertEqual(merged.date, "2024-05-02")
+        self.assertEqual(merged.time, "08:15")
+        self.assertEqual(merged.total, 36.5)
+        self.assertEqual(merged.status, "ok")
+
     def test_extract_receipt_never_raises_on_corrupt_bytes(self) -> None:
         res = extract_receipt(b"not-an-image", file_name="bad.jpg")
         self.assertEqual(res.file_name, "bad.jpg")
@@ -54,6 +74,17 @@ class TestExtractorHelpers(unittest.TestCase):
         self.assertEqual(prepared.display_image.size, (100, 200))
         self.assertEqual([name for name, _ in prepared.ocr_variants], ["original", "red_stamp_suppressed", "faded_enhanced"])
         self.assertGreater(len(prepared.jpeg_bytes_for_vlm), 0)
+
+    def test_normalize_rapidocr_output_supports_v1_tuple_and_v3_object(self) -> None:
+        box = [[0, 0], [10, 0], [10, 10], [0, 10]]
+        self.assertEqual(_normalize_rapidocr_output(([[box, "36.50", 0.99]], 0.1)), [[box, "36.50", 0.99]])
+        self.assertEqual(_normalize_rapidocr_output((None, 0.1)), [])
+
+        v3_obj = SimpleNamespace(boxes=[box], txts=("36.50",), scores=(0.98,))
+        self.assertEqual(_normalize_rapidocr_output(v3_obj), [(box, "36.50", 0.98)])
+
+        v3_empty = SimpleNamespace(boxes=None, txts=None, scores=None)
+        self.assertEqual(_normalize_rapidocr_output(v3_empty), [])
 
 
 if __name__ == "__main__":

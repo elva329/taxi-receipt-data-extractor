@@ -18,12 +18,37 @@ A Streamlit web app that extracts structured trip expense fields (`Date`, `Time`
 
 ## Setup & Run
 
+Requires **Python 3.10+** (verified on Python 3.10 – 3.13).
+
+### macOS / Linux (`zsh` / `bash`)
+
+```bash
+# 1. Create and activate a virtual environment (Python 3.10+)
+python3 -m venv .venv
+source .venv/bin/activate
+
+# 2. Upgrade pip (optional) and install dependencies
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+
+# 3. (Optional) Set an API key for Vision LLM mode
+# export GEMINI_API_KEY="your-key-here"
+# or for OpenAI-compatible:
+export OPENAI_API_KEY="f4a9cfea16ce480aaa9253aff69662f8"
+
+# 4. Launch the Streamlit app
+streamlit run app.py
+```
+
+### Windows (`PowerShell`)
+
 ```powershell
 # 1. Create and activate a virtual environment (Python 3.10+)
-python -m venv .venv
+py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 2. Install dependencies
+# 2. Upgrade pip (optional) and install dependencies
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 
 # 3. (Optional) Set an API key for Vision LLM mode
@@ -44,6 +69,6 @@ streamlit run app.py
 
 ## Running Unit Tests
 
-```powershell
+```bash
 python -m unittest discover -s tests -t . -v
 ```

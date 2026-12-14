@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -223,13 +224,36 @@ def _get_rapidocr() -> Any:
     if _RAPID_OCR_INSTANCE is None:
         try:
             from rapidocr_onnxruntime import RapidOCR
-        except ImportError as exc:
-            raise ImportError(
-                "rapidocr-onnxruntime is not installed. Install dependencies with `pip install -r requirements.txt` "
-                "or switch to a Vision API backend."
-            ) from exc
+        except ImportError:
+            try:
+                from rapidocr import RapidOCR
+            except ImportError as exc:
+                raise ImportError(
+                    "RapidOCR is not installed. Install dependencies with `pip install -r requirements.txt` "
+                    "or switch to a Vision API backend."
+                ) from exc
         _RAPID_OCR_INSTANCE = RapidOCR()
     return _RAPID_OCR_INSTANCE
+
+
+def _normalize_rapidocr_output(raw_output: Any) -> list[tuple[Any, str, float]]:
+    """Normalize outputs from rapidocr_onnxruntime (tuple) and rapidocr v2/v3 (object)."""
+    if raw_output is None:
+        return []
+    if isinstance(raw_output, tuple):
+        return list(raw_output[0] or [])
+    if hasattr(raw_output, "boxes") and hasattr(raw_output, "txts"):
+        boxes = getattr(raw_output, "boxes", None)
+        txts = getattr(raw_output, "txts", None)
+        if boxes is None or txts is None:
+            return []
+        scores = getattr(raw_output, "scores", None)
+        if scores is None:
+            scores = [1.0] * len(txts)
+        return [(box, text, float(score)) for box, text, score in zip(boxes, txts, scores)]
+    if isinstance(raw_output, list):
+        return raw_output
+    return []
 
 
 def _merge_variant_results(variant_results: list[tuple[str, ExtractionResult]], file_name: str) -> ExtractionResult:
@@ -241,36 +265,36 @@ def _merge_variant_results(variant_results: list[tuple[str, ExtractionResult]], 
     """
     warnings: list[str] = []
 
-    def _resolve_str_field(field_name: str, label: str) -> str:
-        values: list[tuple[str, str]] = []
-        for variant_name, res in variant_results:
-            val = getattr(res, field_name)
-            if val:
-                values.append((variant_name, val))
-        unique = list(dict.fromkeys(v for _, v in values))
-        if len(unique) == 1:
-            return unique[0]
-        if len(unique) > 1:
-            summary = ", ".join(f"{name}={val}" for name, val in values)
-            warnings.append(f"Conflicting {label} readings across image filters ({summary}); left blank.")
-        return ""
-
-    def _resolve_total_field() -> Optional[float]:
-        values: list[tuple[str, float]] = []
-        for variant_name, res in variant_results:
-            if res.total is not None:
-                values.append((variant_name, res.total))
-        unique = list(dict.fromkeys(v for _, v in values))
-        if len(unique) == 1:
-            return unique[0]
-        if len(unique) > 1:
-            summary = ", ".join(f"{name}={val:.2f}" for name, val in values)
-            warnings.append(f"Conflicting Total readings across image filters ({summary}); left blank.")
+    def _resolve_field(values: list[tuple[str, Any]], label: str, formatter: Any) -> Any:
+        if not values:
+            return None
+        counts = Counter(val for _, val in values)
+        ranked = counts.most_common()
+        top_val, top_count = ranked[0]
+        if len(ranked) == 1:
+            return top_val
+        # Accept strict majority across image variants (e.g. 2 out of 3) instead of discarding.
+        if top_count > len(values) / 2.0:
+            return top_val
+        summary = ", ".join(f"{name}={formatter(val)}" for name, val in values)
+        warnings.append(f"Conflicting {label} readings ({summary}); left blank.")
         return None
 
-    date_val = _resolve_str_field("date", "Date")
-    time_val = _resolve_str_field("time", "Time")
-    total_val = _resolve_total_field()
+    date_val = _resolve_field(
+        [(name, res.date) for name, res in variant_results if res.date],
+        "Date",
+        str,
+    ) or ""
+    time_val = _resolve_field(
+        [(name, res.time) for name, res in variant_results if res.time],
+        "Time",
+        str,
+    ) or ""
+    total_val = _resolve_field(
+        [(name, res.total) for name, res in variant_results if res.total is not None],
+        "Total",
+        lambda v: f"{v:.2f}",
+    )
 
     fares = list(dict.fromkeys(res.fare for _, res in variant_results if res.fare is not None))
     fare_val = fares[0] if len(fares) == 1 else None
@@ -312,8 +336,14 @@ def _merge_variant_results(variant_results: list[tuple[str, ExtractionResult]], 
     )
 
 
-def _extract_with_rapidocr(image_bytes: bytes, file_name: str, rotation_degrees: int = 0) -> ExtractionResult:
-    """Run local RapidOCR on original + stamp-suppressed + contrast-enhanced views."""
+def _field_score(res: ExtractionResult) -> tuple[int, int]:
+    """Score completeness of an ExtractionResult for orientation fallback selection."""
+    extracted = int(bool(res.date)) + int(bool(res.time)) + int(res.total is not None)
+    return (extracted, -len(res.warnings))
+
+
+def _run_rapidocr_pass(image_bytes: bytes, file_name: str, rotation_degrees: int) -> ExtractionResult:
+    """Run local RapidOCR on original + stamp-suppressed + contrast-enhanced views for one orientation."""
     import numpy as np
 
     ocr_engine = _get_rapidocr()
@@ -322,13 +352,29 @@ def _extract_with_rapidocr(image_bytes: bytes, file_name: str, rotation_degrees:
     variant_results: list[tuple[str, ExtractionResult]] = []
     for variant_name, pil_img in prepared.ocr_variants:
         arr = np.array(pil_img)
-        ocr_output, _ = ocr_engine(arr)
-        items = ocr_output or []
-        lines = group_ocr_boxes_into_lines(items)
+        items = _normalize_rapidocr_output(ocr_engine(arr))
+        lines = group_ocr_boxes_into_lines(items, min_score=0.35)
         parsed = parse_ocr_lines(lines, file_name=file_name, backend=f"rapidocr:{variant_name}")
         variant_results.append((variant_name, parsed))
 
-    return _merge_variant_results(variant_results, file_name=file_name)
+    merged = _merge_variant_results(variant_results, file_name=file_name)
+    merged.rotation_degrees = rotation_degrees
+    return merged
+
+
+def _extract_with_rapidocr(image_bytes: bytes, file_name: str, rotation_degrees: int = 0) -> ExtractionResult:
+    """Run local RapidOCR, automatically checking rotated orientations if initial pass is sparse."""
+    best = _run_rapidocr_pass(image_bytes, file_name=file_name, rotation_degrees=rotation_degrees)
+    if rotation_degrees != 0 or _field_score(best)[0] >= 2:
+        return best
+
+    for candidate_rot in (90, 270, 180):
+        candidate = _run_rapidocr_pass(image_bytes, file_name=file_name, rotation_degrees=candidate_rot)
+        if _field_score(candidate) > _field_score(best):
+            best = candidate
+        if _field_score(best)[0] == 3:
+            break
+    return best
 
 
 def extract_receipt(

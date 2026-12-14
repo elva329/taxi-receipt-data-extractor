@@ -30,6 +30,20 @@ def load_image_safely(image_bytes: bytes, rotation_degrees: int = 0) -> Image.Im
     return rgb
 
 
+def _upscale_for_ocr(image: Image.Image, min_short_side: int = 900, max_long_side: int = 2200) -> Image.Image:
+    """Upscale low-resolution receipt images so small thermal text stays crisp for OCR."""
+    width, height = image.size
+    short_side = min(width, height)
+    long_side = max(width, height)
+    if short_side >= min_short_side or long_side >= max_long_side or short_side <= 0:
+        return image
+    scale = min(min_short_side / float(short_side), max_long_side / float(long_side), 2.5)
+    if scale <= 1.05:
+        return image
+    new_size = (max(1, int(width * scale)), max(1, int(height * scale)))
+    return image.resize(new_size, Image.Resampling.LANCZOS)
+
+
 def suppress_red_stamp(image: Image.Image) -> Image.Image:
     """
     Extract and enhance the red channel to suppress red ink stamps.
@@ -38,7 +52,7 @@ def suppress_red_stamp(image: Image.Image) -> Image.Image:
     the stamp becomes light/faint while dark black or blue thermal ink remains dark.
     """
     red_channel, _, _ = image.split()
-    contrasted = ImageOps.autocontrast(red_channel, cutoff=1)
+    contrasted = ImageOps.autocontrast(red_channel, cutoff=0.5)
     sharpened = contrasted.filter(ImageFilter.SHARPEN)
     return sharpened.convert("RGB")
 
@@ -46,8 +60,8 @@ def suppress_red_stamp(image: Image.Image) -> Image.Image:
 def enhance_faded_receipt(image: Image.Image) -> Image.Image:
     """Boost local contrast and sharpness for faded thermal receipt ink."""
     gray = ImageOps.grayscale(image)
-    contrasted = ImageOps.autocontrast(gray, cutoff=2)
-    boosted = ImageEnhance.Contrast(contrasted).enhance(1.5)
+    contrasted = ImageOps.autocontrast(gray, cutoff=1)
+    boosted = ImageEnhance.Contrast(contrasted).enhance(1.35)
     sharpened = boosted.filter(ImageFilter.SHARPEN)
     return sharpened.convert("RGB")
 
@@ -80,11 +94,12 @@ def prepare_receipt_images(
     """Build normalized display, VLM JPEG, and OCR-enhanced image variants."""
     display_img = load_image_safely(image_bytes, rotation_degrees=rotation_degrees)
     vlm_bytes = encode_image_for_vlm(display_img, max_side=max_vlm_side or 1800)
+    ocr_base = _upscale_for_ocr(display_img)
 
     ocr_variants = [
-        ("original", display_img),
-        ("red_stamp_suppressed", suppress_red_stamp(display_img)),
-        ("faded_enhanced", enhance_faded_receipt(display_img)),
+        ("original", ocr_base),
+        ("red_stamp_suppressed", suppress_red_stamp(ocr_base)),
+        ("faded_enhanced", enhance_faded_receipt(ocr_base)),
     ]
     return PreparedReceiptImages(
         display_image=display_img,
