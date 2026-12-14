@@ -31,45 +31,31 @@ HERO_BANNER_HTML = """
 .cabledger-hero {
   position: relative;
   overflow: hidden;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #111827 0%, #1E2538 62%, #2B2418 100%);
-  color: #F8FAFC;
-  padding: 22px 26px 20px 26px;
-  border: 1px solid #2D3548;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
-}
-.cabledger-checker {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 7px;
-  background-image: repeating-linear-gradient(
-    90deg,
-    #FBBF24 0px,
-    #FBBF24 14px,
-    #18181B 14px,
-    #18181B 28px
-  );
+  border-radius: 12px;
+  background: linear-gradient(180deg, #FFFDF8 0%, #F7F3EE 100%);
+  color: #0F172A;
+  padding: 18px 22px;
+  border: 1px solid #E6E3DB;
 }
 .cabledger-hero-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  gap: 12px;
   flex-wrap: wrap;
+  max-width: 1200px;
+  margin: 0 auto;
 }
 .cabledger-brand {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 .cabledger-icon-box {
-  width: 54px;
-  height: 54px;
-  border-radius: 14px;
-  background: rgba(251, 191, 36, 0.14);
-  border: 1px solid rgba(251, 191, 36, 0.35);
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  background: linear-gradient(90deg,#FDE68A 0%, #FBBF24 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -78,54 +64,48 @@ HERO_BANNER_HTML = """
 .cabledger-kicker {
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-  color: #FBBF24;
-  margin-bottom: 3px;
+  color: #92400E;
+  margin-bottom: 2px;
 }
 .cabledger-title {
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 700;
   line-height: 1.15;
-  color: #FFFFFF;
+  color: #0F172A;
   margin: 0;
 }
 .cabledger-sub {
-  font-size: 14px;
-  color: #CBD5E1;
+  font-size: 13px;
+  color: #475569;
   margin-top: 4px;
 }
 .cabledger-chips {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
+  align-items: center;
 }
 .cabledger-chip {
   font-size: 12px;
   font-weight: 600;
-  color: #FDE68A;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(251, 191, 36, 0.25);
+  color: #92400E;
+  background: #FFF6E5;
+  border: 1px solid #F3E4C9;
   border-radius: 9999px;
-  padding: 5px 12px;
+  padding: 6px 12px;
 }
 .st-key-upload_hero_card {
   border-style: dashed !important;
-  border-width: 1.5px !important;
+  border-width: 1.2px !important;
 }
 </style>
 <div class="cabledger-hero">
-  <div class="cabledger-checker"></div>
   <div class="cabledger-hero-row">
     <div class="cabledger-brand">
       <div class="cabledger-icon-box" aria-hidden="true">
-        <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
-          <path d="M5 11L6.6 6.5C7 5.6 7.8 5 8.8 5H15.2C16.2 5 17 5.6 17.4 6.5L19 11" stroke="#FBBF24" stroke-width="2" stroke-linecap="round"/>
-          <rect x="9" y="2.5" width="6" height="2.5" rx="0.8" fill="#FBBF24"/>
-          <rect x="3" y="11" width="18" height="7" rx="2" stroke="#FBBF24" stroke-width="2"/>
-          <circle cx="7" cy="14.5" r="1.2" fill="#FBBF24"/>
-          <circle cx="17" cy="14.5" r="1.2" fill="#FBBF24"/>
-          <path d="M6 18V20M18 18V20" stroke="#FBBF24" stroke-width="2" stroke-linecap="round"/>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+          <path d="M5 11L6.6 6.5C7 5.6 7.8 5 8.8 5H15.2C16.2 5 17 5.6 17.4 6.5L19 11" stroke="#92400E" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="9" y="2.5" width="6" height="2.2" rx="0.6" fill="#92400E"/>
+          <rect x="3" y="11" width="18" height="6.6" rx="1.6" stroke="#92400E" stroke-width="1.6"/>
         </svg>
       </div>
       <div>
@@ -709,18 +689,8 @@ def main() -> None:
             st.session_state["live_rows"] = []
             st.session_state["modal_idx"] = None
 
-            with st.container(horizontal=True, vertical_alignment="center"):
-                if st.button(
-                    "Try 3 sample receipts",
-                    icon=":material/play_circle:",
-                    key="try_demo_btn",
-                ):
-                    demo = build_sample_receipts()
-                    st.session_state["demo_files"] = demo
-                    st.session_state["upload_sig"] = _file_signature(demo)
-                    _scan_batch(demo, config)
-                    st.rerun()
-                st.caption("No receipts nearby? Load 3 sample cab receipts to explore the scanner, analytics, and Excel export.")
+            # Removed "Try 3 sample receipts" button per UX request — keep the area minimal and focused on upload.
+            st.caption("No receipts nearby — use the Upload button above to add photos from your device.")
         else:
             current_sig = _file_signature(active_files)
             if st.session_state["upload_sig"] != current_sig:
