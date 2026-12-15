@@ -60,14 +60,14 @@ THEME_STYLES = """
   --fs-ink: #111827;
   --fs-muted: #4b5563;
   --fs-border: rgba(17, 24, 39, 0.12);
-  --fs-drop-border: rgba(30, 41, 59, 0.28);
+  --fs-drop-border: rgba(30, 41, 59, 0.30);
   --fs-drop-hover-bg: rgba(245, 158, 11, 0.08);
   --fs-primary: #1e293b;
   --fs-primary-hover: #0f172a;
   --fs-primary-ink: #ffffff;
-  --fs-secondary-btn-bg: #eef2f6;
-  --fs-secondary-btn-hover: #e2e8f0;
-  --fs-secondary-btn-ink: #111827;
+  --fs-upload-btn-bg: #f59e0b;
+  --fs-upload-btn-hover: #fbbf24;
+  --fs-upload-btn-ink: #111827;
   --fs-accent: #f59e0b;
   --fs-accent-strong: #d97706;
   --fs-accent-soft: rgba(245, 158, 11, 0.16);
@@ -82,14 +82,14 @@ THEME_STYLES = """
     --fs-ink: #f3f4f6;
     --fs-muted: #9ca3af;
     --fs-border: rgba(243, 244, 246, 0.14);
-    --fs-drop-border: rgba(245, 158, 11, 0.42);
+    --fs-drop-border: rgba(245, 158, 11, 0.45);
     --fs-drop-hover-bg: rgba(245, 158, 11, 0.12);
     --fs-primary: #f59e0b;
     --fs-primary-hover: #fbbf24;
     --fs-primary-ink: #111827;
-    --fs-secondary-btn-bg: #262f3d;
-    --fs-secondary-btn-hover: #323e50;
-    --fs-secondary-btn-ink: #f9fafb;
+    --fs-upload-btn-bg: #f59e0b;
+    --fs-upload-btn-hover: #fbbf24;
+    --fs-upload-btn-ink: #111827;
     --fs-accent: #f59e0b;
     --fs-accent-strong: #fbbf24;
     --fs-accent-soft: rgba(245, 158, 11, 0.18);
@@ -110,7 +110,7 @@ THEME_STYLES = """
 }
 
 .fs-center-shell {
-  max-width: 780px;
+  max-width: 820px;
   margin: 0 auto;
 }
 
@@ -151,7 +151,7 @@ THEME_STYLES = """
   background-color: var(--fs-surface);
   border: 1px solid var(--fs-border) !important;
   border-radius: 18px !important;
-  padding: 26px 30px !important;
+  padding: 28px 32px !important;
   box-shadow: var(--fs-shadow);
   color: var(--fs-ink);
 }
@@ -159,17 +159,18 @@ THEME_STYLES = """
 /* Large centered dropzone styling */
 [data-testid="stFileUploaderDropzone"] {
   background-color: var(--fs-surface-subtle) !important;
-  border: 1.5px dashed var(--fs-drop-border) !important;
-  border-radius: 16px !important;
-  min-height: 220px !important;
-  padding: 36px 28px !important;
+  border: 2px dashed var(--fs-drop-border) !important;
+  border-radius: 18px !important;
+  min-height: 270px !important;
+  padding: 44px 32px !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
   justify-content: center !important;
+  gap: 10px !important;
   text-align: center !important;
   color: var(--fs-ink) !important;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
 }
 
 [data-testid="stFileUploaderDropzone"]:hover {
@@ -177,7 +178,25 @@ THEME_STYLES = """
   background-color: var(--fs-drop-hover-bg) !important;
 }
 
-/* Permanently hide Streamlit's built-in "200MB per file" limit label */
+/* Helpful prompt above the Upload button */
+[data-testid="stFileUploaderDropzone"]::before {
+  content: "Drag and drop taxi receipt images here, or click below to choose files";
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fs-ink);
+  margin-bottom: 4px;
+}
+
+/* Concise format & batch limit hint below the Upload button */
+[data-testid="stFileUploaderDropzone"]::after {
+  content: "Supports multiple files · Up to 100 MB per upload";
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--fs-muted);
+  margin-top: 2px;
+}
+
+/* Hide Streamlit's built-in "200MB per file" limit label */
 [data-testid="stFileUploaderDropzone"] small,
 [data-testid="stFileUploaderDropzoneInstructions"] small,
 [data-testid="stFileUploaderDropzoneInstructions"] span:last-of-type,
@@ -191,24 +210,35 @@ THEME_STYLES = """
   color: var(--fs-ink) !important;
 }
 
+/* High-visibility Upload button */
 [data-testid="stFileUploaderDropzone"] button {
-  background-color: var(--fs-secondary-btn-bg) !important;
-  color: var(--fs-secondary-btn-ink) !important;
-  border: 1px solid var(--fs-border) !important;
+  background-color: var(--fs-upload-btn-bg) !important;
+  color: var(--fs-upload-btn-ink) !important;
+  border: 2px solid var(--fs-accent-strong) !important;
   border-radius: 999px !important;
-  font-weight: 600 !important;
-  padding: 0.45rem 1.15rem !important;
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+  padding: 0.65rem 1.75rem !important;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.28) !important;
   opacity: 1 !important;
+  cursor: pointer !important;
+  transition: transform 0.14s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 [data-testid="stFileUploaderDropzone"] button:hover {
-  background-color: var(--fs-secondary-btn-hover) !important;
-  border-color: var(--fs-accent) !important;
+  background-color: var(--fs-upload-btn-hover) !important;
+  box-shadow: 0 8px 22px rgba(245, 158, 11, 0.38) !important;
+  transform: translateY(-1px);
+}
+
+[data-testid="stFileUploaderDropzone"] button:active {
+  transform: translateY(0);
 }
 
 [data-testid="stFileUploaderDropzone"] button * {
-  color: var(--fs-secondary-btn-ink) !important;
-  fill: var(--fs-secondary-btn-ink) !important;
+  color: var(--fs-upload-btn-ink) !important;
+  fill: var(--fs-upload-btn-ink) !important;
+  font-weight: 700 !important;
 }
 
 /* Primary action buttons */
