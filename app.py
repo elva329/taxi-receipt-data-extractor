@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import html
 import math
+import os
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -26,9 +28,29 @@ st.set_page_config(
     layout="wide",
 )
 
-SUPPORTED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"]
-MAX_FILE_BYTES = 100 * 1024 * 1024
-MAX_FILE_SIZE_LABEL = "100 MB"
+SUPPORTED_EXTENSIONS = ["png", "jpg", "jpeg", "jfif", "webp", "bmp", "tif", "tiff", "gif"]
+SUPPORTED_EXTENSION_SET = set(SUPPORTED_EXTENSIONS)
+SUPPORTED_FORMAT_LABEL = "JPG, PNG, WEBP, TIF, GIF"
+
+
+def _env_megabytes(var_name: str, default_mb: int) -> int:
+    """Read a positive MB limit from the environment, falling back to a default."""
+    raw = os.environ.get(var_name, "").strip()
+    if not raw:
+        return default_mb
+    try:
+        value = int(float(raw))
+    except ValueError:
+        return default_mb
+    return value if value > 0 else default_mb
+
+
+MAX_FILE_MB = _env_megabytes("FARESHEET_MAX_FILE_MB", 100)
+MAX_TOTAL_MB = _env_megabytes("FARESHEET_MAX_UPLOAD_MB", 200)
+MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
+MAX_TOTAL_BYTES = MAX_TOTAL_MB * 1024 * 1024
+MAX_FILE_SIZE_LABEL = f"{MAX_FILE_MB} MB"
+MAX_TOTAL_SIZE_LABEL = f"{MAX_TOTAL_MB} MB"
 
 THEME_STYLES = """
 <style>
@@ -60,11 +82,17 @@ THEME_STYLES = """
   max-width: 1080px;
 }
 
-/* Hide uploaded file list inside Streamlit's file uploader */
-[data-testid="stFileUploaderFileList"],
-[data-testid="stFileUploader"] ul,
-section[data-testid="stFileUploaderDropzone"] ~ ul {
-  display: none !important;
+/* Uploaded file chips: keep the per-file remove buttons visible */
+[data-testid="stFileChips"] {
+  margin-top: 12px;
+}
+
+[data-testid="stFileChip"] {
+  border-radius: 10px;
+}
+
+[data-testid="stFileChipName"] {
+  font-weight: 600;
 }
 
 /* Hide floating dataframe element toolbar */
@@ -224,13 +252,89 @@ def _init_session_state() -> None:
 
 
 def _file_signature(files: list[Any]) -> list[tuple[str, int, str]]:
-    """Create a deterministic signature for the uploaded file list."""
-    sig: list[tuple[str, int, str]] = []
+    """Create a deterministic signature for the uploaded file list.
+
+    Uses Streamlit's per-upload file id instead of hashing the bytes so that
+    large batches are not re-read on every rerun.
+    """
+    return [
+        (
+            str(getattr(f, "name", "")),
+            int(getattr(f, "size", 0) or 0),
+            str(getattr(f, "file_id", "")),
+        )
+        for f in files
+    ]
+
+
+def _file_extension(name: str) -> str:
+    """Return the lowercase extension without the dot, or '' when missing."""
+    _, dot, ext = str(name or "").rpartition(".")
+    return ext.lower() if dot else ""
+
+
+def _format_size(num_bytes: int) -> str:
+    """Format a byte count for display."""
+    if num_bytes >= 1024 * 1024:
+        return f"{num_bytes / (1024 * 1024):.1f} MB"
+    if num_bytes >= 1024:
+        return f"{num_bytes / 1024:.0f} KB"
+    return f"{num_bytes} B"
+
+
+@dataclass
+class UploadBatch:
+    """Result of screening the files picked in the uploader."""
+
+    files: list[Any]
+    receipts: list[Any]
+    skipped: list[Any]
+    oversized: list[Any]
+    total_bytes: int
+
+    @property
+    def over_total_limit(self) -> bool:
+        return self.total_bytes > MAX_TOTAL_BYTES
+
+    @property
+    def bytes_to_remove(self) -> int:
+        return max(0, self.total_bytes - MAX_TOTAL_BYTES)
+
+    @property
+    def blocked(self) -> bool:
+        return self.over_total_limit or bool(self.oversized)
+
+    @property
+    def files_to_remove_hint(self) -> int:
+        """Approximate number of files to remove to get back under the limit."""
+        if not self.files or not self.over_total_limit:
+            return 0
+        average = self.total_bytes / len(self.files)
+        return max(1, math.ceil(self.bytes_to_remove / average)) if average else 1
+
+
+def _screen_uploads(files: list[Any]) -> UploadBatch:
+    """Classify uploads by supported type and per-file size."""
+    receipts: list[Any] = []
+    skipped: list[Any] = []
+    oversized: list[Any] = []
+    total_bytes = 0
     for f in files:
-        raw = f.getvalue()
-        digest = hashlib.sha1(raw).hexdigest()[:12]
-        sig.append((f.name, len(raw), digest))
-    return sig
+        size = int(getattr(f, "size", 0) or 0)
+        total_bytes += size
+        if _file_extension(getattr(f, "name", "")) not in SUPPORTED_EXTENSION_SET:
+            skipped.append(f)
+        elif size > MAX_FILE_BYTES:
+            oversized.append(f)
+        else:
+            receipts.append(f)
+    return UploadBatch(
+        files=list(files),
+        receipts=receipts,
+        skipped=skipped,
+        oversized=oversized,
+        total_bytes=total_bytes,
+    )
 
 
 def _clean_total(val: Any) -> float | None:
@@ -332,17 +436,22 @@ def main() -> None:
         st.markdown(
             '<div class="fs-card-heading">Upload Taxi Receipts</div>', unsafe_allow_html=True)
         st.markdown(
-            f'<div class="fs-card-meta">JPG, PNG, WEBP, or TIF · Max {MAX_FILE_SIZE_LABEL} per file'
-            f' · Engine: {html.escape(backend_label(config))}</div>',
+            f'<div class="fs-card-meta">{SUPPORTED_FORMAT_LABEL} · Max {MAX_FILE_SIZE_LABEL} per file'
+            f' · Max {MAX_TOTAL_SIZE_LABEL} per upload · Engine: {html.escape(backend_label(config))}</div>',
             unsafe_allow_html=True,
         )
 
         uploaded_files = st.file_uploader(
             "Upload Taxi Receipts",
-            type=SUPPORTED_EXTENSIONS,
             accept_multiple_files=True,
             label_visibility="collapsed",
             key="receipt_uploader",
+            help=(
+                "You can select any file type; receipt images "
+                f"({SUPPORTED_FORMAT_LABEL}) are processed, other files are listed "
+                "as skipped. Limits: "
+                f"{MAX_FILE_SIZE_LABEL} per file, {MAX_TOTAL_SIZE_LABEL} per upload."
+            ),
         )
 
         if not uploaded_files:
@@ -351,6 +460,7 @@ def main() -> None:
             st.session_state["rows"] = []
             st.session_state["scan_errors"] = []
         else:
+            batch = _screen_uploads(uploaded_files)
             current_sig = _file_signature(uploaded_files)
             if st.session_state["upload_sig"] != current_sig:
                 st.session_state["upload_sig"] = current_sig
@@ -358,10 +468,63 @@ def main() -> None:
                 st.session_state["rows"] = []
                 st.session_state["scan_errors"] = []
 
+            if batch.over_total_limit:
+                st.error(
+                    f"**Upload is over the {MAX_TOTAL_SIZE_LABEL} limit.** "
+                    f"You selected {len(batch.files)} files totaling "
+                    f"{_format_size(batch.total_bytes)}. Remove about "
+                    f"{batch.files_to_remove_hint} file(s) "
+                    f"(at least {_format_size(batch.bytes_to_remove)}) and try again.",
+                    icon=":material/error:",
+                )
+                largest = sorted(
+                    batch.files,
+                    key=lambda f: int(getattr(f, "size", 0) or 0),
+                    reverse=True,
+                )[:3]
+                st.caption(
+                    "Largest files: "
+                    + ", ".join(
+                        f"{f.name} ({_format_size(int(getattr(f, 'size', 0) or 0))})"
+                        for f in largest
+                    )
+                    + ". Use the × button on a file above to remove it."
+                )
+
+            if batch.oversized:
+                names = ", ".join(
+                    f"{f.name} ({_format_size(int(getattr(f, 'size', 0) or 0))})"
+                    for f in batch.oversized
+                )
+                st.error(
+                    f"**File too large.** The per-file limit is "
+                    f"{MAX_FILE_SIZE_LABEL}: {names}. Remove or split these files "
+                    "to continue.",
+                    icon=":material/error:",
+                )
+
+            if batch.skipped:
+                names = ", ".join(str(getattr(f, "name", "file")) for f in batch.skipped)
+                st.warning(
+                    f"**{len(batch.skipped)} selected file(s) will be skipped** "
+                    f"because they are not supported receipt images "
+                    f"({SUPPORTED_FORMAT_LABEL}): {names}. Convert them to JPG or "
+                    "PNG and re-upload to include them.",
+                    icon=":material/warning:",
+                )
+
+            if not batch.receipts:
+                st.error(
+                    "No supported receipt images in this selection. Add a "
+                    f"{SUPPORTED_FORMAT_LABEL} image to extract data.",
+                    icon=":material/error:",
+                )
+
             st.markdown("<div style='height: 10px'></div>",
                         unsafe_allow_html=True)
             btn_col, info_col = st.columns(
                 [1.6, 4.4], vertical_alignment="center")
+            can_extract = bool(batch.receipts) and not batch.blocked
             with btn_col:
                 extract_clicked = st.button(
                     "Extract Receipts",
@@ -369,25 +532,20 @@ def main() -> None:
                     icon=":material/auto_awesome:",
                     key="extract_btn",
                     use_container_width=True,
+                    disabled=not can_extract,
                 )
             with info_col:
-                st.caption(f"{len(uploaded_files)} receipt image(s) ready")
+                status = (
+                    f"{len(batch.receipts)} of {len(batch.files)} file(s) ready · "
+                    f"{_format_size(batch.total_bytes)} of {MAX_TOTAL_SIZE_LABEL} used"
+                )
+                if batch.blocked:
+                    status += " · remove files to continue"
+                st.caption(status)
 
-            if extract_clicked:
-                oversized = []
-                for f in uploaded_files:
-                    try:
-                        size = len(f.getvalue())
-                    except Exception:
-                        size = 0
-                    if size > MAX_FILE_BYTES:
-                        oversized.append(f.name)
-                if oversized:
-                    st.error(
-                        f"Files exceed the {MAX_FILE_SIZE_LABEL} per-file limit: {', '.join(oversized)}")
-                else:
-                    _scan_batch(uploaded_files, config)
-                    st.rerun()
+            if extract_clicked and can_extract:
+                _scan_batch(batch.receipts, config)
+                st.rerun()
 
     scan_errors: list[str] = st.session_state.get("scan_errors") or []
     results: list[ExtractionResult] = st.session_state.get("results") or []

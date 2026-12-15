@@ -1,6 +1,7 @@
 """Headless Streamlit UI tests for app.py."""
 
 import io
+import os
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -69,6 +70,58 @@ class TestStreamlitApp(unittest.TestCase):
         messages = " ".join(e.value for e in at.error)
         self.assertIn("Extraction engine unavailable", messages)
         self.assertIn("requirements.txt", messages)
+
+    def test_uploader_does_not_filter_file_types_in_the_browser(self) -> None:
+        """No ``type=`` filter: every selected file reaches the app for screening."""
+        at = AppTest.from_file(APP_PATH).run(timeout=15)
+        self.assertEqual(at.file_uploader[0].allowed_type, [])
+
+    def test_unsupported_files_are_reported_instead_of_silently_dropped(self) -> None:
+        at = AppTest.from_file(APP_PATH).run(timeout=15)
+        at.file_uploader(key="receipt_uploader").set_value(
+            [
+                ("taxi_0001.jpg", _sample_png_bytes(), "image/jpeg"),
+                ("notes.txt", b"not a receipt", "text/plain"),
+            ]
+        ).run(timeout=15)
+
+        self.assertFalse(at.exception)
+        warnings = " ".join(w.value for w in at.warning)
+        self.assertIn("notes.txt", warnings)
+        self.assertIn("will be skipped", warnings)
+        captions = " ".join(c.value for c in at.caption)
+        self.assertIn("1 of 2 file(s) ready", captions)
+
+    def test_over_total_size_limit_prompts_user_to_remove_files(self) -> None:
+        with patch.dict(os.environ, {"FARESHEET_MAX_UPLOAD_MB": "1"}):
+            at = AppTest.from_file(APP_PATH).run(timeout=15)
+            at.file_uploader(key="receipt_uploader").set_value(
+                [
+                    ("a.png", b"x" * 600_000, "image/png"),
+                    ("b.png", b"x" * 600_000, "image/png"),
+                ]
+            ).run(timeout=15)
+
+        self.assertFalse(at.exception)
+        errors = " ".join(e.value for e in at.error)
+        self.assertIn("over the 1 MB limit", errors)
+        self.assertIn("Remove about 1 file", errors)
+        self.assertIn("remove files to continue", " ".join(
+            c.value for c in at.caption))
+        self.assertTrue(at.button(key="extract_btn").disabled)
+
+    def test_oversized_single_file_prompts_and_blocks_extraction(self) -> None:
+        with patch.dict(os.environ, {"FARESHEET_MAX_FILE_MB": "1"}):
+            at = AppTest.from_file(APP_PATH).run(timeout=15)
+            at.file_uploader(key="receipt_uploader").set_value(
+                [("huge.png", b"x" * 1_100_000, "image/png")]
+            ).run(timeout=15)
+
+        self.assertFalse(at.exception)
+        errors = " ".join(e.value for e in at.error)
+        self.assertIn("per-file limit is 1 MB", errors)
+        self.assertIn("huge.png", errors)
+        self.assertTrue(at.button(key="extract_btn").disabled)
 
 
 if __name__ == "__main__":

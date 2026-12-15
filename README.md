@@ -81,10 +81,28 @@ streamlit run app.py
 
 ## How to Use (4 Steps)
 
-1. **Upload Receipt Images**: Drag and drop one or more receipt images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`).
+1. **Upload Receipt Images**: Drag and drop one or more receipt images (`.png`, `.jpg`, `.jpeg`, `.jfif`, `.webp`, `.bmp`, `.tif`, `.tiff`, `.gif`). The picker no longer filters by extension, so every selected file is uploaded and screened by the app. Files that are not supported images are listed as **skipped** (with their names) instead of disappearing silently; use the **×** on a file chip to remove any file before extracting.
 2. **Extract Data**: Upload one or more receipt images and click **Extract Receipts**. Offline OCR is used by default; Vision API is used automatically when an API key is configured in the environment or Streamlit secrets.
 3. **Review & Correct**: Blank or incorrect cells can be edited directly in the results table. The download always uses the edited values, so stamp-obscured totals can be completed manually.
 4. **Download Excel**: Click **Download Excel (.xlsx)** to save `taxi_receipts_extracted.xlsx` with numeric `Total` values and true blank cells for missing fields.
+
+## Upload Limits
+
+Default limits are **100 MB per file** and **200 MB per upload** (all selected files combined). Both are enforced by the app, which shows the current usage, the largest files, and an estimate of how many files to remove. **Extract Receipts** stays disabled until the selection is back under the limit.
+
+Override the defaults with environment variables (integer megabytes):
+
+```bash
+export FARESHEET_MAX_FILE_MB=100     # per-file limit
+export FARESHEET_MAX_UPLOAD_MB=200   # combined limit for one upload
+```
+
+If you raise `FARESHEET_MAX_FILE_MB` above Streamlit's own `server.maxUploadSize` (200 MB by default), also raise that setting in `.streamlit/config.toml`; otherwise the browser rejects the file before the app can show its message:
+
+```toml
+[server]
+maxUploadSize = 300
+```
 
 ## Running Unit Tests
 
