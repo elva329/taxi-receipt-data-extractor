@@ -21,6 +21,7 @@ st.set_page_config(
 
 SUPPORTED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"]
 MAX_FILE_BYTES = 100 * 1024 * 1024
+MAX_FILE_SIZE_LABEL = "100 MB"
 
 THEME_STYLES = """
 <style>
@@ -212,6 +213,7 @@ def _init_session_state() -> None:
     st.session_state.setdefault("upload_sig", None)
     st.session_state.setdefault("results", None)
     st.session_state.setdefault("rows", [])
+    st.session_state.setdefault("scan_errors", [])
 
 
 def _file_signature(files: list[Any]) -> list[tuple[str, int, str]]:
@@ -242,6 +244,7 @@ def _clean_total(val: Any) -> float | None:
 def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
     """Extract required fields for each uploaded receipt image."""
     new_results: list[ExtractionResult] = []
+    scan_errors: list[str] = []
     progress = st.progress(0.0, text="Extracting receipt data...")
 
     for idx, file_obj in enumerate(files):
@@ -260,6 +263,10 @@ def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
         res = extract_receipt(file_obj.getvalue(),
                               file_name=file_obj.name, config=row_cfg)
         new_results.append(res)
+        if res.status == "error":
+            detail = "; ".join(
+                res.warnings) if res.warnings else "Unknown extraction error"
+            scan_errors.append(f"{file_obj.name}: {detail}")
 
     progress.empty()
 
@@ -279,6 +286,7 @@ def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
 
     st.session_state["results"] = new_results
     st.session_state["rows"] = extracted_rows
+    st.session_state["scan_errors"] = scan_errors
 
 
 def _build_display_dataframe(rows: list[dict[str, Any]]) -> pd.DataFrame:
@@ -309,7 +317,7 @@ def main() -> None:
         st.markdown(
             '<div class="fs-card-heading">Upload Taxi Receipts</div>', unsafe_allow_html=True)
         st.markdown(
-            '<div class="fs-card-meta">JPG, PNG, WEBP, or TIF · Up to 100 MB per file</div>',
+            f'<div class="fs-card-meta">JPG, PNG, WEBP, or TIF · Max {MAX_FILE_SIZE_LABEL} per file</div>',
             unsafe_allow_html=True,
         )
 
@@ -325,12 +333,14 @@ def main() -> None:
             st.session_state["upload_sig"] = None
             st.session_state["results"] = None
             st.session_state["rows"] = []
+            st.session_state["scan_errors"] = []
         else:
             current_sig = _file_signature(uploaded_files)
             if st.session_state["upload_sig"] != current_sig:
                 st.session_state["upload_sig"] = current_sig
                 st.session_state["results"] = None
                 st.session_state["rows"] = []
+                st.session_state["scan_errors"] = []
 
             st.markdown("<div style='height: 10px'></div>",
                         unsafe_allow_html=True)
@@ -358,10 +368,17 @@ def main() -> None:
                         oversized.append(f.name)
                 if oversized:
                     st.error(
-                        f"Files exceeding the 100 MB limit: {', '.join(oversized)}")
+                        f"Files exceed the {MAX_FILE_SIZE_LABEL} per-file limit: {', '.join(oversized)}")
                 else:
                     _scan_batch(uploaded_files, config)
                     st.rerun()
+
+    scan_errors: list[str] = st.session_state.get("scan_errors") or []
+    if scan_errors:
+        st.warning(
+            "Some receipts encountered extraction issues:\n"
+            + "\n".join(f"- {err}" for err in scan_errors[:5])
+        )
 
     rows: list[dict[str, Any]] = st.session_state["rows"]
     if st.session_state["results"] is not None:

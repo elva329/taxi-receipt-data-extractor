@@ -53,27 +53,55 @@ class ExtractorConfig:
 
     @classmethod
     def from_env(cls) -> "ExtractorConfig":
-        """Build sensible defaults from environment variables if present."""
-        if os.getenv("GEMINI_API_KEY"):
+        """Build sensible defaults from environment variables or Streamlit secrets if present."""
+        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        gemini_model = os.getenv("GEMINI_MODEL", "").strip()
+        openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+        openai_url = os.getenv("OPENAI_BASE_URL", "").strip()
+        openai_model = os.getenv("OPENAI_MODEL", "").strip()
+        mode_env = os.getenv("EXTRACTOR_MODE", "").strip()
+
+        try:
+            import streamlit as st
+
+            secrets = getattr(st, "secrets", None)
+            if secrets is not None:
+                gemini_key = gemini_key or str(
+                    secrets.get("GEMINI_API_KEY", "")).strip()
+                gemini_model = gemini_model or str(
+                    secrets.get("GEMINI_MODEL", "")).strip()
+                openai_key = openai_key or str(
+                    secrets.get("OPENAI_API_KEY", "")).strip()
+                openai_url = openai_url or str(
+                    secrets.get("OPENAI_BASE_URL", "")).strip()
+                openai_model = openai_model or str(
+                    secrets.get("OPENAI_MODEL", "")).strip()
+                mode_env = mode_env or str(
+                    secrets.get("EXTRACTOR_MODE", "")).strip()
+        except Exception:
+            pass
+
+        if mode_env == "gemini" or (not mode_env and gemini_key):
             return cls(
                 mode="gemini",
-                api_key=os.getenv("GEMINI_API_KEY", ""),
-                model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+                api_key=gemini_key,
+                model=gemini_model or "gemini-2.5-flash",
             )
-        if os.getenv("OPENAI_API_KEY"):
+        if mode_env == "openai_compatible" or (not mode_env and openai_key):
             return cls(
                 mode="openai_compatible",
-                api_key=os.getenv("OPENAI_API_KEY", ""),
-                base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
-                model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+                api_key=openai_key,
+                base_url=openai_url or "https://api.openai.com/v1",
+                model=openai_model or "gpt-4o-mini",
             )
-        return cls(mode="offline_ocr")
+        return cls(mode=mode_env or "offline_ocr")
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
     """Parse a JSON object from raw model output, stripping markdown code fences if present."""
     cleaned = raw_text.strip()
-    fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL | re.IGNORECASE)
+    fence_match = re.search(
+        r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL | re.IGNORECASE)
     if fence_match:
         cleaned = fence_match.group(1)
     else:
@@ -107,7 +135,8 @@ def _build_vlm_result(payload: dict[str, Any], file_name: str, backend_name: str
         else:
             warnings.append("Total left blank (unreadable or uncertain).")
     elif fare_val is not None and abs(total_val - fare_val) > 1e-6:
-        warnings.append(f"Collected Total ({total_val:.2f}) differs from Fare ({fare_val:.2f}); used Total.")
+        warnings.append(
+            f"Collected Total ({total_val:.2f}) differs from Fare ({fare_val:.2f}); used Total.")
 
     if notes:
         warnings.append(f"Model note: {notes}")
@@ -162,7 +191,8 @@ def _extract_with_openai_compatible(
         ],
     }
 
-    resp = requests.post(url, headers=headers, json=body, timeout=config.timeout_seconds)
+    resp = requests.post(url, headers=headers, json=body,
+                         timeout=config.timeout_seconds)
     resp.raise_for_status()
     data = resp.json()
     content = data["choices"][0]["message"]["content"]
@@ -200,7 +230,8 @@ def _extract_with_gemini(
 
     resp = requests.post(
         url,
-        headers={"Content-Type": "application/json", "x-goog-api-key": config.api_key},
+        headers={"Content-Type": "application/json",
+                 "x-goog-api-key": config.api_key},
         json=body,
         timeout=config.timeout_seconds,
     )
@@ -229,8 +260,8 @@ def _get_rapidocr() -> Any:
                 from rapidocr import RapidOCR
             except ImportError as exc:
                 raise ImportError(
-                    "RapidOCR is not installed. Install dependencies with `pip install -r requirements.txt` "
-                    "or switch to a Vision API backend."
+                    "RapidOCR is not installed. Ensure rapidocr-onnxruntime is in requirements.txt "
+                    "or configure a Vision API key in Streamlit Secrets."
                 ) from exc
         _RAPID_OCR_INSTANCE = RapidOCR()
     return _RAPID_OCR_INSTANCE
@@ -273,11 +304,11 @@ def _merge_variant_results(variant_results: list[tuple[str, ExtractionResult]], 
         top_val, top_count = ranked[0]
         if len(ranked) == 1:
             return top_val
-        # Accept strict majority across image variants (e.g. 2 out of 3) instead of discarding.
         if top_count > len(values) / 2.0:
             return top_val
         summary = ", ".join(f"{name}={formatter(val)}" for name, val in values)
-        warnings.append(f"Conflicting {label} readings ({summary}); left blank.")
+        warnings.append(
+            f"Conflicting {label} readings ({summary}); left blank.")
         return None
 
     date_val = _resolve_field(
@@ -291,23 +322,25 @@ def _merge_variant_results(variant_results: list[tuple[str, ExtractionResult]], 
         str,
     ) or ""
     total_val = _resolve_field(
-        [(name, res.total) for name, res in variant_results if res.total is not None],
+        [(name, res.total)
+         for name, res in variant_results if res.total is not None],
         "Total",
         lambda v: f"{v:.2f}",
     )
 
-    fares = list(dict.fromkeys(res.fare for _, res in variant_results if res.fare is not None))
+    fares = list(dict.fromkeys(res.fare for _,
+                 res in variant_results if res.fare is not None))
     fare_val = fares[0] if len(fares) == 1 else None
 
     if not date_val and not any("Conflicting Date" in w for w in warnings):
         warnings.append("Date could not be read reliably.")
     if not time_val and not any("Conflicting Time" in w for w in warnings):
-        # Preserve specific drop-off-only warning if any variant saw it.
         end_only_warn = next(
             (w for _, res in variant_results for w in res.warnings if "drop-off/end time" in w),
             None,
         )
-        warnings.append(end_only_warn or "Start Time could not be read reliably.")
+        warnings.append(
+            end_only_warn or "Start Time could not be read reliably.")
     if total_val is None and not any("Conflicting Total" in w for w in warnings):
         if fare_val is not None:
             warnings.append(
@@ -316,9 +349,11 @@ def _merge_variant_results(variant_results: list[tuple[str, ExtractionResult]], 
         else:
             warnings.append("实收金额/Total could not be read reliably.")
     elif total_val is not None and fare_val is not None and abs(total_val - fare_val) > 1e-6:
-        warnings.append(f"Collected Total ({total_val:.2f}) differs from Fare ({fare_val:.2f}); used Total.")
+        warnings.append(
+            f"Collected Total ({total_val:.2f}) differs from Fare ({fare_val:.2f}); used Total.")
 
-    raw_blocks = [f"[{name}]\n{res.raw_text}" for name, res in variant_results if res.raw_text]
+    raw_blocks = [f"[{name}]\n{res.raw_text}" for name,
+                  res in variant_results if res.raw_text]
     missing_any = (not date_val) or (not time_val) or (total_val is None)
     has_conflict = any("Conflicting" in w for w in warnings)
     status = "needs_review" if (missing_any or has_conflict) else "ok"
@@ -338,7 +373,8 @@ def _merge_variant_results(variant_results: list[tuple[str, ExtractionResult]], 
 
 def _field_score(res: ExtractionResult) -> tuple[int, int]:
     """Score completeness of an ExtractionResult for orientation fallback selection."""
-    extracted = int(bool(res.date)) + int(bool(res.time)) + int(res.total is not None)
+    extracted = int(bool(res.date)) + int(bool(res.time)) + \
+        int(res.total is not None)
     return (extracted, -len(res.warnings))
 
 
@@ -347,14 +383,16 @@ def _run_rapidocr_pass(image_bytes: bytes, file_name: str, rotation_degrees: int
     import numpy as np
 
     ocr_engine = _get_rapidocr()
-    prepared = prepare_receipt_images(image_bytes, rotation_degrees=rotation_degrees)
+    prepared = prepare_receipt_images(
+        image_bytes, rotation_degrees=rotation_degrees)
 
     variant_results: list[tuple[str, ExtractionResult]] = []
     for variant_name, pil_img in prepared.ocr_variants:
         arr = np.array(pil_img)
         items = _normalize_rapidocr_output(ocr_engine(arr))
         lines = group_ocr_boxes_into_lines(items, min_score=0.35)
-        parsed = parse_ocr_lines(lines, file_name=file_name, backend=f"rapidocr:{variant_name}")
+        parsed = parse_ocr_lines(
+            lines, file_name=file_name, backend=f"rapidocr:{variant_name}")
         variant_results.append((variant_name, parsed))
 
     merged = _merge_variant_results(variant_results, file_name=file_name)
@@ -364,12 +402,14 @@ def _run_rapidocr_pass(image_bytes: bytes, file_name: str, rotation_degrees: int
 
 def _extract_with_rapidocr(image_bytes: bytes, file_name: str, rotation_degrees: int = 0) -> ExtractionResult:
     """Run local RapidOCR, automatically checking rotated orientations if initial pass is sparse."""
-    best = _run_rapidocr_pass(image_bytes, file_name=file_name, rotation_degrees=rotation_degrees)
+    best = _run_rapidocr_pass(
+        image_bytes, file_name=file_name, rotation_degrees=rotation_degrees)
     if rotation_degrees != 0 or _field_score(best)[0] >= 2:
         return best
 
     for candidate_rot in (90, 270, 180):
-        candidate = _run_rapidocr_pass(image_bytes, file_name=file_name, rotation_degrees=candidate_rot)
+        candidate = _run_rapidocr_pass(
+            image_bytes, file_name=file_name, rotation_degrees=candidate_rot)
         if _field_score(candidate) > _field_score(best):
             best = candidate
         if _field_score(best)[0] == 3:
@@ -393,7 +433,8 @@ def extract_receipt(
         if cfg.mode == "offline_ocr":
             return _extract_with_rapidocr(image_bytes, file_name=file_name, rotation_degrees=cfg.rotation_degrees)
 
-        prepared = prepare_receipt_images(image_bytes, rotation_degrees=cfg.rotation_degrees)
+        prepared = prepare_receipt_images(
+            image_bytes, rotation_degrees=cfg.rotation_degrees)
         if cfg.mode == "openai_compatible":
             return _extract_with_openai_compatible(prepared.jpeg_bytes_for_vlm, file_name=file_name, config=cfg)
         if cfg.mode == "gemini":
@@ -409,6 +450,7 @@ def extract_receipt(
         return ExtractionResult(
             file_name=file_name,
             status="error",
-            warnings=[f"Extraction failed ({type(exc).__name__}: {exc}). Please fill in manually or retry."],
+            warnings=[
+                f"Extraction failed ({type(exc).__name__}: {exc}). Please fill in manually or retry."],
             backend=cfg.mode,
         )
