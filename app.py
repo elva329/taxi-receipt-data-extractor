@@ -314,17 +314,22 @@ def _build_theme_css(dark_mode: bool) -> str:
   height: 13px !important;
 }}
 
+/* Keep enough room between chips for the corner delete badge */
+[data-testid="stFileChips"] {{
+  gap: 12px !important;
+}}
+
 /* Leave room in each chip for its corner delete control */
 [data-testid="stFileChip"] {{
   padding-right: 28px !important;
 }}
 
-/* Always show the chip delete control, pinned to its top-right corner */
+/* Always show the chip delete control, centered on its top-right corner */
 [data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] {{
   display: flex !important;
   position: absolute !important;
-  top: -6px !important;
-  right: -6px !important;
+  top: -11px !important;
+  right: -11px !important;
   line-height: 0 !important;
   z-index: 6 !important;
 }}
