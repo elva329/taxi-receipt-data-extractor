@@ -959,8 +959,7 @@ def main() -> None:
                 with st.container(key="blank_fields_note"):
                     st.info(
                         "This usually happens when the date, time, or total is faded, "
-                        "stamped over, blurry, or cut off in the photo. FareSheet "
-                        "leaves values it cannot read reliably blank instead of guessing.",
+                        "stamped over, blurry, or cut off in the photo.",
                         title="Why some fields may be blank",
                         icon=":material/info:",
                     )

@@ -79,7 +79,8 @@ class TestStreamlitApp(unittest.TestCase):
 
         self.assertFalse(at.exception)
         self.assertEqual(len(at.info), 1)
-        self.assertIn("FareSheet leaves values", at.info[0].value)
+        self.assertIn("This usually happens", at.info[0].value)
+        self.assertNotIn("FareSheet leaves values", at.info[0].value)
         self.assertEqual(at.info[0].proto.title, "Why some fields may be blank")
 
     def test_missing_ocr_engine_surfaces_actionable_error(self) -> None:
