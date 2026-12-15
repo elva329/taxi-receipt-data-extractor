@@ -436,7 +436,7 @@ def main() -> None:
         st.markdown(
             '<div class="fs-card-heading">Upload Taxi Receipts</div>', unsafe_allow_html=True)
         st.markdown(
-            f'<div class="fs-card-meta">{SUPPORTED_FORMAT_LABEL} · Max {MAX_FILE_SIZE_LABEL} per file'
+            f'<div class="fs-card-meta">{SUPPORTED_FORMAT_LABEL}  Max {MAX_TOTAL_SIZE_LABEL} per upload'
             f' · Max {MAX_TOTAL_SIZE_LABEL} per upload</div>',
             unsafe_allow_html=True,
         )
@@ -588,7 +588,7 @@ def main() -> None:
                 use_container_width=True,
                 hide_index=True,
                 num_rows="fixed",
-                disabled=["File Name"],
+                disabled=["Date", "Time", "Total", "File Name"],
                 key=f"review_editor_{editor_key}",
                 column_config={
                     "Date": st.column_config.TextColumn("Date"),
@@ -597,8 +597,7 @@ def main() -> None:
                     "File Name": st.column_config.TextColumn("File Name"),
                 },
             )
-            st.caption(
-                "Blank or incorrect cells can be edited above; the download reflects your edits.")
+            
 
             edited_rows, edit_warnings = sanitize_rows_for_export(
                 edited_df.to_dict("records"))
