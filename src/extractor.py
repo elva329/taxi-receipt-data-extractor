@@ -8,7 +8,6 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any, Optional
 
 import requests
@@ -23,6 +22,8 @@ from src.parser import (
     parse_ocr_lines,
 )
 from src.preprocessing import encode_bytes_to_base64, prepare_receipt_images
+
+VALID_MODES = {"offline_ocr", "openai_compatible", "gemini"}
 
 VISION_SYSTEM_PROMPT = """You are a conservative data extraction assistant for Beijing taxi receipts.
 Your job is to extract structured fields from a single taxi receipt image and return ONLY valid JSON.
@@ -62,27 +63,29 @@ class ExtractorConfig:
         openai_key = os.getenv("OPENAI_API_KEY", "").strip()
         openai_url = os.getenv("OPENAI_BASE_URL", "").strip()
         openai_model = os.getenv("OPENAI_MODEL", "").strip()
-        mode_env = os.getenv("EXTRACTOR_MODE", "").strip()
+        mode_raw = os.getenv("EXTRACTOR_MODE", "").strip().lower()
 
         try:
             import streamlit as st
 
             secrets = getattr(st, "secrets", None)
             if secrets is not None:
-                gemini_key = gemini_key or str(
-                    secrets.get("GEMINI_API_KEY", "")).strip()
-                gemini_model = gemini_model or str(
-                    secrets.get("GEMINI_MODEL", "")).strip()
-                openai_key = openai_key or str(
-                    secrets.get("OPENAI_API_KEY", "")).strip()
-                openai_url = openai_url or str(
-                    secrets.get("OPENAI_BASE_URL", "")).strip()
-                openai_model = openai_model or str(
-                    secrets.get("OPENAI_MODEL", "")).strip()
-                mode_env = mode_env or str(
-                    secrets.get("EXTRACTOR_MODE", "")).strip()
+                gemini_key = (gemini_key or str(
+                    secrets.get("GEMINI_API_KEY") or "")).strip()
+                gemini_model = (gemini_model or str(
+                    secrets.get("GEMINI_MODEL") or "")).strip()
+                openai_key = (openai_key or str(
+                    secrets.get("OPENAI_API_KEY") or "")).strip()
+                openai_url = (openai_url or str(
+                    secrets.get("OPENAI_BASE_URL") or "")).strip()
+                openai_model = (openai_model or str(
+                    secrets.get("OPENAI_MODEL") or "")).strip()
+                mode_raw = (mode_raw or str(
+                    secrets.get("EXTRACTOR_MODE") or "")).strip().lower()
         except Exception:
             pass
+
+        mode_env = mode_raw if mode_raw in VALID_MODES else ""
 
         if mode_env == "gemini" or (not mode_env and gemini_key):
             return cls(
@@ -258,7 +261,6 @@ OCR_INSTALL_HINT = (
 )
 
 
-@lru_cache(maxsize=1)
 def rapidocr_available() -> bool:
     """Return True when a supported RapidOCR package is importable in this environment."""
     return any(
