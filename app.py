@@ -1,5 +1,3 @@
-"""FareSheet — Taxi Receipt to Excel Converter."""
-
 from __future__ import annotations
 
 import math
@@ -185,6 +183,7 @@ THEME_STYLES = """
   font-weight: 600;
   color: var(--fs-ink);
   margin-bottom: 4px;
+  pointer-events: none;
 }
 
 /* Concise format & batch limit hint below the Upload button */
@@ -194,9 +193,10 @@ THEME_STYLES = """
   font-weight: 500;
   color: var(--fs-muted);
   margin-top: 2px;
+  pointer-events: none;
 }
 
-/* Hide Streamlit's built-in "200MB per file" limit label */
+/* Permanently hide Streamlit's built-in "200MB per file" limit label */
 [data-testid="stFileUploaderDropzone"] small,
 [data-testid="stFileUploaderDropzoneInstructions"] small,
 [data-testid="stFileUploaderDropzoneInstructions"] span:last-of-type,
@@ -635,7 +635,7 @@ def main() -> None:
 
             st.markdown("<div style='height: 12px'></div>", unsafe_allow_html=True)
             btn_col, info_col = st.columns([1.8, 4.2], vertical_alignment="center")
-            can_extract = bool(batch.receipts) and not batch.blocked and not ocr_missing
+            can_extract = bool(batch.receipts) and not batch.blocked
             with btn_col:
                 extract_clicked = st.button(
                     "Extract Receipts",
@@ -652,6 +652,8 @@ def main() -> None:
                 )
                 if batch.blocked:
                     status += " · remove files to continue"
+                elif ocr_missing:
+                    status += " · OCR engine unavailable"
                 st.caption(status)
 
             if extract_clicked and can_extract:
