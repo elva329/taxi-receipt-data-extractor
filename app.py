@@ -20,127 +20,188 @@ st.set_page_config(
 )
 
 SUPPORTED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"]
-MAX_FILE_BYTES = 50 * 1024 * 1024
+MAX_FILE_BYTES = 100 * 1024 * 1024
 
-PAGE_STYLES = """
+THEME_STYLES = """
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --fs-bg: #f6f7fb;
+  --fs-surface: #ffffff;
+  --fs-surface-subtle: #f9fafc;
+  --fs-ink: #111827;
+  --fs-muted: #6b7280;
+  --fs-border: rgba(17, 24, 39, 0.08);
+  --fs-primary: #1e293b;
+  --fs-primary-hover: #0f172a;
+  --fs-accent: #f59e0b;
+  --fs-accent-strong: #d97706;
+  --fs-accent-soft: rgba(245, 158, 11, 0.14);
+}
+
+.stApp {
+  background-color: var(--fs-bg);
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+  color: var(--fs-ink);
+}
+
 .block-container {
-  padding-top: 2rem;
-  padding-bottom: 2.5rem;
-  max-width: 1140px;
+  padding-top: 2.25rem;
+  padding-bottom: 3rem;
+  max-width: 1080px;
 }
-[data-testid="stFileUploaderFileList"] {
-  display: none;
+
+/* Hide uploaded file list inside Streamlit's file uploader */
+[data-testid="stFileUploaderFileList"],
+[data-testid="stFileUploader"] ul,
+section[data-testid="stFileUploaderDropzone"] ~ ul {
+  display: none !important;
 }
+
+/* Hide floating dataframe element toolbar */
 [data-testid="stElementToolbar"] {
   display: none !important;
 }
-.faresheet-header {
+
+/* Consistent progress bar color */
+[data-testid="stProgressBar"] > div > div > div {
+  background: linear-gradient(90deg, var(--fs-accent-strong), var(--fs-accent)) !important;
+}
+
+[data-testid="stProgressBar"] > div > div {
+  background-color: var(--fs-accent-soft) !important;
+  border-radius: 999px !important;
+}
+
+/* Grouped card container */
+[data-testid="stVerticalBlockBorderWrapper"] {
+  background-color: var(--fs-surface);
+  border: 1px solid var(--fs-border) !important;
+  border-radius: 18px !important;
+  padding: 24px 28px !important;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+}
+
+/* Dropzone styling */
+[data-testid="stFileUploaderDropzone"] {
+  background-color: var(--fs-surface-subtle) !important;
+  border: 1.5px dashed rgba(30, 41, 59, 0.22) !important;
+  border-radius: 14px !important;
+  padding: 22px 20px !important;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+[data-testid="stFileUploaderDropzone"]:hover {
+  border-color: var(--fs-accent-strong) !important;
+  background-color: rgba(245, 158, 11, 0.05) !important;
+}
+
+/* Primary action buttons (consistent Slate-Indigo + Warm Amber accent) */
+.stButton > button[kind="primary"],
+.stDownloadButton > button[kind="primary"] {
+  background-color: var(--fs-primary) !important;
+  border: 1px solid rgba(245, 158, 11, 0.35) !important;
+  color: #ffffff !important;
+  border-radius: 999px !important;
+  font-weight: 600 !important;
+  padding: 0.52rem 1.3rem !important;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12) !important;
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.stButton > button[kind="primary"]:hover,
+.stDownloadButton > button[kind="primary"]:hover {
+  background-color: var(--fs-primary-hover) !important;
+  border-color: var(--fs-accent) !important;
+}
+
+.fs-header {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 8px 0 18px 0;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.10);
   margin-bottom: 24px;
 }
-.faresheet-logo {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  background: #0f172a;
+
+.fs-app-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #1e293b 0%, #0f172a 100%);
+  border: 1.5px solid var(--fs-accent);
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.14);
   flex-shrink: 0;
 }
-.faresheet-title {
-  font-size: 24px;
+
+.fs-title {
+  font-size: 25px;
   font-weight: 800;
-  color: #0f172a;
-  line-height: 1.25;
+  letter-spacing: -0.025em;
+  color: var(--fs-ink);
+  line-height: 1.2;
   margin: 0;
 }
-.faresheet-subtitle {
-  font-size: 13px;
-  color: #64748b;
-  line-height: 1.4;
+
+.fs-subtitle {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fs-muted);
+  line-height: 1.35;
   margin-top: 2px;
 }
-.faresheet-upload-hero {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-bottom: 14px;
-}
-.faresheet-upload-title {
-  font-size: 19px;
+
+.fs-card-heading {
+  font-size: 18px;
   font-weight: 700;
-  color: #0f172a;
-  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--fs-ink);
   margin: 0 0 4px 0;
 }
-.faresheet-upload-desc {
-  font-size: 14px;
-  color: #64748b;
-  line-height: 1.4;
-  margin: 0;
+
+.fs-card-meta {
+  font-size: 13px;
+  color: var(--fs-muted);
+  margin: 0 0 14px 0;
 }
-.faresheet-results-title {
-  font-size: 19px;
-  font-weight: 700;
-  color: #0f172a;
-  line-height: 1.3;
-  margin: 0;
-}
-.faresheet-count-label {
-  font-size: 14px;
+
+.fs-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
   font-weight: 600;
-  color: #475569;
-  margin-bottom: 10px;
+  color: var(--fs-primary);
+  background-color: var(--fs-accent-soft);
+  padding: 5px 12px;
+  border-radius: 999px;
+  margin-bottom: 14px;
 }
-.faresheet-footer {
+
+.fs-footer {
   text-align: center;
-  color: #94a3b8;
   font-size: 12px;
+  color: #9ca3af;
   margin-top: 32px;
 }
 </style>
 """
 
 HEADER_HTML = """
-<div class="faresheet-header">
-  <div class="faresheet-logo" aria-hidden="true">
+<div class="fs-header">
+  <div class="fs-app-icon" aria-hidden="true">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-      <path d="M5 11L6.6 6.5C7 5.6 7.8 5 8.8 5H15.2C16.2 5 17 5.6 17.4 6.5L19 11" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round"/>
-      <rect x="3" y="11" width="18" height="6.6" rx="1.6" stroke="#fbbf24" stroke-width="1.6"/>
-      <circle cx="7.5" cy="17.6" r="1.3" fill="#fbbf24"/>
-      <circle cx="16.5" cy="17.6" r="1.3" fill="#fbbf24"/>
+      <path d="M5 11L6.6 6.5C7 5.6 7.8 5 8.8 5H15.2C16.2 5 17 5.6 17.4 6.5L19 11" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/>
+      <rect x="3" y="11" width="18" height="6.6" rx="1.6" stroke="#f59e0b" stroke-width="1.6"/>
+      <circle cx="7.5" cy="17.6" r="1.3" fill="#f59e0b"/>
+      <circle cx="16.5" cy="17.6" r="1.3" fill="#f59e0b"/>
     </svg>
   </div>
   <div>
-    <div class="faresheet-title">FareSheet</div>
-    <div class="faresheet-subtitle">Taxi Receipt to Excel Converter</div>
-  </div>
-</div>
-"""
-
-UPLOAD_HERO_HTML = """
-<div class="faresheet-upload-hero">
-  <div aria-hidden="true" style="flex-shrink:0;">
-    <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
-      <rect x="10" y="8" width="28" height="38" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
-      <line x1="16" y1="16" x2="32" y2="16" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
-      <line x1="16" y1="22" x2="28" y2="22" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
-      <line x1="16" y1="28" x2="30" y2="28" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
-      <rect x="30" y="28" width="24" height="24" rx="4" fill="#fef3c7" stroke="#0f172a" stroke-width="2"/>
-      <line x1="30" y1="36" x2="54" y2="36" stroke="#0f172a" stroke-width="1.8"/>
-      <line x1="38" y1="36" x2="38" y2="52" stroke="#0f172a" stroke-width="1.8"/>
-      <line x1="46" y1="36" x2="46" y2="52" stroke="#0f172a" stroke-width="1.8"/>
-    </svg>
-  </div>
-  <div>
-    <div class="faresheet-upload-title">Upload Taxi Receipts</div>
-    <div class="faresheet-upload-desc">Drag and drop one or multiple taxi receipt photos (JPG, PNG, WEBP, TIF) or click to browse</div>
+    <div class="fs-title">FareSheet</div>
+    <div class="fs-subtitle">Taxi Receipt to Excel Converter</div>
   </div>
 </div>
 """
@@ -186,7 +247,7 @@ def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
     for idx, file_obj in enumerate(files):
         progress.progress(
             idx / len(files),
-            text=f"Extracting {idx + 1} of {len(files)}: {file_obj.name}",
+            text=f"Extracting {idx + 1} of {len(files)}...",
         )
         row_cfg = ExtractorConfig(
             mode=config.mode,
@@ -239,13 +300,18 @@ def _build_display_dataframe(rows: list[dict[str, Any]]) -> pd.DataFrame:
 def main() -> None:
     _init_session_state()
 
-    st.markdown(PAGE_STYLES, unsafe_allow_html=True)
+    st.markdown(THEME_STYLES, unsafe_allow_html=True)
     st.markdown(HEADER_HTML, unsafe_allow_html=True)
 
     config = ExtractorConfig.from_env()
 
     with st.container(border=True):
-        st.markdown(UPLOAD_HERO_HTML, unsafe_allow_html=True)
+        st.markdown(
+            '<div class="fs-card-heading">Upload Taxi Receipts</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="fs-card-meta">JPG, PNG, WEBP, or TIF · Up to 100 MB per file</div>',
+            unsafe_allow_html=True,
+        )
 
         uploaded_files = st.file_uploader(
             "Upload Taxi Receipts",
@@ -266,8 +332,10 @@ def main() -> None:
                 st.session_state["results"] = None
                 st.session_state["rows"] = []
 
+            st.markdown("<div style='height: 10px'></div>",
+                        unsafe_allow_html=True)
             btn_col, info_col = st.columns(
-                [1.8, 4.2], vertical_alignment="center")
+                [1.6, 4.4], vertical_alignment="center")
             with btn_col:
                 extract_clicked = st.button(
                     "Extract Receipts",
@@ -289,7 +357,8 @@ def main() -> None:
                     if size > MAX_FILE_BYTES:
                         oversized.append(f.name)
                 if oversized:
-                    st.error(f"Files exceeding 50 MB: {', '.join(oversized)}")
+                    st.error(
+                        f"Files exceeding the 100 MB limit: {', '.join(oversized)}")
                 else:
                     _scan_batch(uploaded_files, config)
                     st.rerun()
@@ -300,14 +369,12 @@ def main() -> None:
         xlsx_bytes = export_rows_to_xlsx(sanitized_rows)
         display_df = _build_display_dataframe(sanitized_rows)
 
-        st.markdown("<br>", unsafe_allow_html=True)
+        st.markdown("<div style='height: 18px'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            res_l, res_r = st.columns([4, 1.5], vertical_alignment="center")
+            res_l, res_r = st.columns([4, 1.6], vertical_alignment="center")
             with res_l:
                 st.markdown(
-                    '<div class="faresheet-results-title">Extracted Receipts</div>',
-                    unsafe_allow_html=True,
-                )
+                    '<div class="fs-card-heading">Extracted Receipts</div>', unsafe_allow_html=True)
             with res_r:
                 st.download_button(
                     label="Download Excel (.xlsx)",
@@ -321,7 +388,7 @@ def main() -> None:
                 )
 
             st.markdown(
-                f'<div class="faresheet-count-label">Total extracted receipts: {len(display_df)}</div>',
+                f'<div class="fs-count-pill">Total extracted receipts: {len(display_df)}</div>',
                 unsafe_allow_html=True,
             )
             st.dataframe(
@@ -337,7 +404,7 @@ def main() -> None:
             )
 
     st.markdown(
-        '<div class="faresheet-footer">FareSheet · Taxi Receipt to Excel Converter</div>',
+        '<div class="fs-footer">FareSheet · Taxi Receipt to Excel Converter</div>',
         unsafe_allow_html=True,
     )
 
