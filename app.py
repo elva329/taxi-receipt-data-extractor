@@ -370,6 +370,26 @@ def _build_theme_css(dark_mode: bool) -> str:
   color: var(--fs-danger-ink);
 }}
 
+/* While extraction runs, the uploader is disabled and delete controls are hidden */
+[data-testid="stFileUploaderDropzone"][aria-disabled="true"] {{
+  cursor: progress !important;
+}}
+
+[data-testid="stFileUploaderDropzone"][aria-disabled="true"]:hover {{
+  border-color: var(--fs-drop-border) !important;
+  background-color: var(--fs-surface-subtle) !important;
+}}
+
+[data-testid="stFileUploaderDropzone"][aria-disabled="true"] [data-testid="stFileChip"] {{
+  opacity: 0.65;
+  cursor: progress !important;
+}}
+
+[data-testid="stFileUploaderDropzone"][aria-disabled="true"] [data-testid="stFileChipDeleteBtn"] {{
+  visibility: hidden !important;
+  pointer-events: none !important;
+}}
+
 /* Keep the main Browse / Upload button pill-shaped and centered */
 [data-testid="stFileUploaderDropzone"] > section > button,
 [data-testid="stFileUploaderDropzone"] > div > button {{
@@ -428,6 +448,17 @@ def _build_theme_css(dark_mode: bool) -> str:
 .stButton > button[kind="primary"] *,
 .stDownloadButton > button[kind="primary"] * {{
   color: var(--fs-primary-ink) !important;
+}}
+
+.stButton > button[kind="primary"]:disabled,
+.stDownloadButton > button[kind="primary"]:disabled {{
+  background-color: var(--fs-primary) !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+  color: var(--fs-primary-ink) !important;
+  opacity: 0.65 !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+  transform: none !important;
 }}
 
 .fs-header {{
@@ -551,6 +582,12 @@ def _init_session_state() -> None:
     st.session_state.setdefault("results", None)
     st.session_state.setdefault("rows", [])
     st.session_state.setdefault("scan_errors", [])
+    st.session_state.setdefault("is_extracting", False)
+
+
+def _start_extraction() -> None:
+    """Lock the uploader before the extraction rerun starts."""
+    st.session_state["is_extracting"] = True
 
 
 def _file_signature(files: list[Any]) -> tuple[tuple[str, int, str], ...]:
@@ -718,6 +755,7 @@ def _build_display_dataframe(rows: list[dict[str, Any]]) -> pd.DataFrame:
 
 def main() -> None:
     _init_session_state()
+    extracting = bool(st.session_state.get("is_extracting"))
 
     st.markdown(_build_theme_css(_is_dark_theme()), unsafe_allow_html=True)
     st.markdown(HEADER_HTML, unsafe_allow_html=True)
@@ -754,6 +792,7 @@ def main() -> None:
                 "as skipped. Limits: "
                 f"{MAX_FILE_SIZE_LABEL} per file, {MAX_TOTAL_SIZE_LABEL} per upload."
             ),
+            disabled=extracting,
         )
 
         if not uploaded_files:
@@ -761,6 +800,7 @@ def main() -> None:
             st.session_state["results"] = None
             st.session_state["rows"] = []
             st.session_state["scan_errors"] = []
+            st.session_state["is_extracting"] = False
         else:
             batch = _screen_uploads(uploaded_files)
             current_sig = _file_signature(uploaded_files)
@@ -813,28 +853,43 @@ def main() -> None:
             btn_col, info_col = st.columns([1.8, 4.2], vertical_alignment="center")
             can_extract = bool(batch.receipts) and not batch.blocked
             with btn_col:
-                extract_clicked = st.button(
-                    "Extract Receipts",
+                st.button(
+                    "Extracting..." if extracting else "Extract Receipts",
                     type="primary",
-                    icon=":material/auto_awesome:",
+                    icon=(
+                        ":material/hourglass_top:"
+                        if extracting
+                        else ":material/auto_awesome:"
+                    ),
                     key="extract_btn",
                     use_container_width=True,
-                    disabled=not can_extract,
+                    disabled=not can_extract or extracting,
+                    on_click=_start_extraction,
                 )
             with info_col:
-                status = (
-                    f"{len(batch.receipts)} of {len(batch.files)} file(s) ready · "
-                    f"{_format_size(batch.total_bytes)} of {MAX_TOTAL_SIZE_LABEL} used"
-                )
-                if batch.blocked:
-                    status += " · remove files to continue"
-                elif ocr_missing:
-                    status += " · OCR engine unavailable"
+                if extracting:
+                    status = "Extraction in progress · files are locked"
+                else:
+                    status = (
+                        f"{len(batch.receipts)} of {len(batch.files)} file(s) ready · "
+                        f"{_format_size(batch.total_bytes)} of {MAX_TOTAL_SIZE_LABEL} used"
+                    )
+                    if batch.blocked:
+                        status += " · remove files to continue"
+                    elif ocr_missing:
+                        status += " · OCR engine unavailable"
                 st.caption(status)
 
-            if extract_clicked and can_extract:
-                _scan_batch(batch.receipts, config)
-                st.rerun()
+            if extracting:
+                # Clear the flag now so an interrupted run cannot stay locked or
+                # restart automatically. This run's UI has already rendered as
+                # busy, and the rerun below restores the normal controls.
+                st.session_state["is_extracting"] = False
+                if can_extract:
+                    _scan_batch(batch.receipts, config)
+                    st.rerun()
+                else:
+                    st.rerun()
     st.markdown("</div>", unsafe_allow_html=True)
 
     scan_errors: list[str] = st.session_state.get("scan_errors") or []

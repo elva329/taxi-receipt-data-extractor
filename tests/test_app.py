@@ -60,6 +60,7 @@ class TestStreamlitApp(unittest.TestCase):
             self.assertEqual(df.iloc[0]["File Name"], "taxi_0001.jpg")
             self.assertTrue(at.get("download_button"))
             self.assertEqual(len(at.info), 0)
+            self.assertFalse(at.session_state["is_extracting"])
 
     def test_blank_extracted_fields_show_reason_note(self) -> None:
         mocked = ExtractionResult(
