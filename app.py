@@ -233,8 +233,9 @@ def _build_theme_css(dark_mode: bool) -> str:
   pointer-events: none;
 }}
 
-/* Permanently hide Streamlit's built-in "200MB per file" limit label */
-[data-testid="stFileUploaderDropzone"] small,
+/* Permanently hide Streamlit's built-in "200MB per file" limit label.
+   Keep this scoped to the dropzone instructions: the per-chip delete control
+   is also a <small>, and hiding every <small> in the dropzone removed it. */
 [data-testid="stFileUploaderDropzoneInstructions"] small,
 [data-testid="stFileUploaderDropzoneInstructions"] span:last-of-type,
 [data-testid="stFileUploaderDropzoneInstructions"] > div > span:last-child {{
@@ -316,13 +317,43 @@ def _build_theme_css(dark_mode: bool) -> str:
   height: 13px !important;
 }}
 
-[data-testid="stFileChipDeleteBtn"] button {{
-  color: var(--fs-muted) !important;
-  background-color: transparent !important;
+/* Leave room in each chip for its corner delete control */
+[data-testid="stFileChip"] {{
+  padding-right: 30px !important;
 }}
 
-[data-testid="stFileChipDeleteBtn"] button * {{
-  color: var(--fs-muted) !important;
+/* Always show the chip delete control, pinned to its top-right corner */
+[data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] {{
+  display: flex !important;
+  position: absolute !important;
+  top: -7px !important;
+  right: -7px !important;
+  line-height: 0 !important;
+  z-index: 6 !important;
+}}
+
+[data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] button {{
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  background-color: var(--fs-danger-bg) !important;
+  color: var(--fs-danger-ink) !important;
+  border: 1px solid var(--fs-danger-ink) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28) !important;
+  opacity: 1 !important;
+  cursor: pointer !important;
+}}
+
+[data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] button * {{
+  color: var(--fs-danger-ink) !important;
+  width: 13px !important;
+  height: 13px !important;
 }}
 
 /* Receipt thumbnail grid */
