@@ -436,8 +436,7 @@ def main() -> None:
         st.markdown(
             '<div class="fs-card-heading">Upload Taxi Receipts</div>', unsafe_allow_html=True)
         st.markdown(
-            f'<div class="fs-card-meta">{SUPPORTED_FORMAT_LABEL}  Max {MAX_TOTAL_SIZE_LABEL} per upload'
-            f' · Max {MAX_TOTAL_SIZE_LABEL} per upload</div>',
+            f'<div class="fs-card-meta">{SUPPORTED_FORMAT_LABEL}  Max {MAX_TOTAL_SIZE_LABEL} per upload</div>',
             unsafe_allow_html=True,
         )
 
