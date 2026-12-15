@@ -49,208 +49,223 @@ MAX_TOTAL_BYTES = MAX_TOTAL_MB * 1024 * 1024
 MAX_FILE_SIZE_LABEL = f"{MAX_FILE_MB} MB"
 MAX_TOTAL_SIZE_LABEL = f"{MAX_TOTAL_MB} MB"
 
-THEME_STYLES = """
+
+def _is_dark_theme() -> bool:
+    """Detect whether the active Streamlit theme is dark."""
+    try:
+        theme = getattr(st.context, "theme", None)
+        base = getattr(theme, "type", None)
+        if isinstance(base, str) and base.lower() in {"dark", "light"}:
+            return base.lower() == "dark"
+    except Exception:
+        pass
+    return False
+
+
+def _build_theme_css(dark_mode: bool) -> str:
+    """Build light/dark theme CSS with explicit overrides for upload thumbnails and cards."""
+    if dark_mode:
+        vars_block = """
+        :root, [data-testid="stAppViewContainer"], .stApp {
+          --fs-bg: #0e1117;
+          --fs-surface: #161b22;
+          --fs-surface-subtle: #1e2530;
+          --fs-ink: #f3f4f6;
+          --fs-muted: #9ca3af;
+          --fs-border: rgba(243, 244, 246, 0.16);
+          --fs-drop-border: rgba(245, 158, 11, 0.45);
+          --fs-drop-hover-bg: rgba(245, 158, 11, 0.12);
+          --fs-primary: #f59e0b;
+          --fs-primary-hover: #fbbf24;
+          --fs-primary-ink: #111827;
+          --fs-upload-btn-bg: #f59e0b;
+          --fs-upload-btn-hover: #fbbf24;
+          --fs-upload-btn-ink: #111827;
+          --fs-accent: #f59e0b;
+          --fs-accent-strong: #fbbf24;
+          --fs-accent-soft: rgba(245, 158, 11, 0.18);
+          --fs-danger-bg: #3b1518;
+          --fs-danger-ink: #fca5a5;
+          --fs-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+        }
+        """
+    else:
+        vars_block = """
+        :root, [data-testid="stAppViewContainer"], .stApp {
+          --fs-bg: #f6f7fb;
+          --fs-surface: #ffffff;
+          --fs-surface-subtle: #f1f5f9;
+          --fs-ink: #111827;
+          --fs-muted: #4b5563;
+          --fs-border: rgba(17, 24, 39, 0.14);
+          --fs-drop-border: rgba(30, 41, 59, 0.30);
+          --fs-drop-hover-bg: rgba(245, 158, 11, 0.08);
+          --fs-primary: #1e293b;
+          --fs-primary-hover: #0f172a;
+          --fs-primary-ink: #ffffff;
+          --fs-upload-btn-bg: #f59e0b;
+          --fs-upload-btn-hover: #fbbf24;
+          --fs-upload-btn-ink: #111827;
+          --fs-accent: #f59e0b;
+          --fs-accent-strong: #d97706;
+          --fs-accent-soft: rgba(245, 158, 11, 0.16);
+          --fs-danger-bg: #fee2e2;
+          --fs-danger-ink: #b91c1c;
+          --fs-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+        }
+
+        @media (prefers-color-scheme: dark) {
+          :root, [data-testid="stAppViewContainer"], .stApp {
+            --fs-bg: #0e1117;
+            --fs-surface: #161b22;
+            --fs-surface-subtle: #1e2530;
+            --fs-ink: #f3f4f6;
+            --fs-muted: #9ca3af;
+            --fs-border: rgba(243, 244, 246, 0.16);
+            --fs-drop-border: rgba(245, 158, 11, 0.45);
+            --fs-drop-hover-bg: rgba(245, 158, 11, 0.12);
+            --fs-primary: #f59e0b;
+            --fs-primary-hover: #fbbf24;
+            --fs-primary-ink: #111827;
+            --fs-upload-btn-bg: #f59e0b;
+            --fs-upload-btn-hover: #fbbf24;
+            --fs-upload-btn-ink: #111827;
+            --fs-accent: #f59e0b;
+            --fs-accent-strong: #fbbf24;
+            --fs-accent-soft: rgba(245, 158, 11, 0.18);
+            --fs-danger-bg: #3b1518;
+            --fs-danger-ink: #fca5a5;
+            --fs-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+          }
+        }
+        """
+
+    return f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
-:root {
-  --fs-bg: #f6f7fb;
-  --fs-surface: #ffffff;
-  --fs-surface-subtle: #f9fafc;
-  --fs-ink: #111827;
-  --fs-muted: #4b5563;
-  --fs-border: rgba(17, 24, 39, 0.14);
-  --fs-drop-border: rgba(30, 41, 59, 0.30);
-  --fs-drop-hover-bg: rgba(245, 158, 11, 0.08);
-  --fs-primary: #1e293b;
-  --fs-primary-hover: #0f172a;
-  --fs-primary-ink: #ffffff;
-  --fs-upload-btn-bg: #f59e0b;
-  --fs-upload-btn-hover: #fbbf24;
-  --fs-upload-btn-ink: #111827;
-  --fs-accent: #f59e0b;
-  --fs-accent-strong: #d97706;
-  --fs-accent-soft: rgba(245, 158, 11, 0.16);
-  --fs-danger-bg: #fee2e2;
-  --fs-danger-ink: #b91c1c;
-  --fs-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
-}
+{vars_block}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fs-bg: #0e1117;
-    --fs-surface: #161b22;
-    --fs-surface-subtle: #1c222b;
-    --fs-ink: #f3f4f6;
-    --fs-muted: #9ca3af;
-    --fs-border: rgba(243, 244, 246, 0.16);
-    --fs-drop-border: rgba(245, 158, 11, 0.45);
-    --fs-drop-hover-bg: rgba(245, 158, 11, 0.12);
-    --fs-primary: #f59e0b;
-    --fs-primary-hover: #fbbf24;
-    --fs-primary-ink: #111827;
-    --fs-upload-btn-bg: #f59e0b;
-    --fs-upload-btn-hover: #fbbf24;
-    --fs-upload-btn-ink: #111827;
-    --fs-accent: #f59e0b;
-    --fs-accent-strong: #fbbf24;
-    --fs-accent-soft: rgba(245, 158, 11, 0.18);
-    --fs-danger-bg: #3b1518;
-    --fs-danger-ink: #fca5a5;
-    --fs-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
-  }
-}
-
-.stApp {
-  background-color: var(--fs-bg);
+.stApp, [data-testid="stAppViewContainer"] {{
+  background-color: var(--fs-bg) !important;
   font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
-  color: var(--fs-ink);
-}
+  color: var(--fs-ink) !important;
+}}
 
-.block-container {
+.block-container {{
   padding-top: 2.25rem;
   padding-bottom: 3rem;
   max-width: 1080px;
-}
+}}
 
-.fs-center-shell {
+.fs-center-shell {{
   max-width: 820px;
   margin: 0 auto;
-}
+}}
 
 /* Hide floating dataframe element toolbar */
-[data-testid="stElementToolbar"] {
+[data-testid="stElementToolbar"] {{
   display: none !important;
-}
+}}
 
 /* Consistent progress bar color */
-[data-testid="stProgressBar"] > div > div > div {
+[data-testid="stProgressBar"] > div > div > div {{
   background: linear-gradient(90deg, var(--fs-accent-strong), var(--fs-accent)) !important;
-}
+}}
 
-[data-testid="stProgressBar"] > div > div {
+[data-testid="stProgressBar"] > div > div {{
   background-color: var(--fs-accent-soft) !important;
   border-radius: 999px !important;
-}
+}}
 
 /* Grouped card container */
-[data-testid="stVerticalBlockBorderWrapper"] {
-  background-color: var(--fs-surface);
+[data-testid="stVerticalBlockBorderWrapper"] {{
+  background-color: var(--fs-surface) !important;
   border: 1px solid var(--fs-border) !important;
   border-radius: 18px !important;
   padding: 28px 32px !important;
   box-shadow: var(--fs-shadow);
-  color: var(--fs-ink);
-}
+  color: var(--fs-ink) !important;
+}}
 
 /* Large centered dropzone styling */
-[data-testid="stFileUploaderDropzone"] {
+[data-testid="stFileUploaderDropzone"] {{
   background-color: var(--fs-surface-subtle) !important;
   border: 2px dashed var(--fs-drop-border) !important;
   border-radius: 18px !important;
-  min-height: 250px !important;
-  padding: 36px 28px !important;
+  min-height: 230px !important;
+  padding: 32px 28px !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 12px !important;
+  gap: 10px !important;
   text-align: center !important;
   color: var(--fs-ink) !important;
   transition: border-color 0.16s ease, background-color 0.16s ease;
-}
+}}
 
-[data-testid="stFileUploaderDropzone"]:hover {
+[data-testid="stFileUploaderDropzone"]:hover {{
   border-color: var(--fs-accent-strong) !important;
   background-color: var(--fs-drop-hover-bg) !important;
-}
+}}
 
 /* Helpful prompt above the Upload button */
-[data-testid="stFileUploaderDropzone"]::before {
+[data-testid="stFileUploaderDropzone"]::before {{
   content: "Drag and drop taxi receipt images here, or click below to choose files";
   font-size: 15px;
   font-weight: 600;
   color: var(--fs-ink);
   margin-bottom: 2px;
   pointer-events: none;
-}
+}}
 
 /* Concise format & batch limit hint below the dropzone content */
-[data-testid="stFileUploaderDropzone"]::after {
+[data-testid="stFileUploaderDropzone"]::after {{
   content: "Supports multiple files · Up to 100 MB per upload";
   font-size: 12.5px;
   font-weight: 500;
   color: var(--fs-muted);
-  margin-top: 6px;
+  margin-top: 4px;
   pointer-events: none;
-}
+}}
 
 /* Permanently hide Streamlit's built-in "200MB per file" limit label */
 [data-testid="stFileUploaderDropzone"] small,
 [data-testid="stFileUploaderDropzoneInstructions"] small,
 [data-testid="stFileUploaderDropzoneInstructions"] span:last-of-type,
-[data-testid="stFileUploaderDropzoneInstructions"] > div > span:last-child {
+[data-testid="stFileUploaderDropzoneInstructions"] > div > span:last-child {{
   display: none !important;
-}
+}}
 
 [data-testid="stFileUploaderDropzone"] *,
 [data-testid="stFileUploaderDropzone"] span,
-[data-testid="stFileUploaderDropzone"] div {
+[data-testid="stFileUploaderDropzone"] div {{
   color: var(--fs-ink) !important;
-}
+}}
 
-/* Uploaded receipt thumbnail cards inside the dropzone */
+/* Prevent white thumbnail / icon boxes inside file uploader items */
+[data-testid="stFileUploaderDropzone"] img,
+[data-testid="stFileUploaderDropzone"] [data-testid*="Thumbnail"],
+[data-testid="stFileUploaderDropzone"] [data-testid*="Icon"],
+[data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"] > div:first-child,
+[data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"] > div:first-child > div {{
+  background-color: var(--fs-surface) !important;
+  color: var(--fs-ink) !important;
+  border-color: var(--fs-border) !important;
+}}
+
 [data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"],
 [data-testid="stFileUploaderDropzone"] ul > li,
-[data-testid="stFileUploaderDropzone"] [role="listitem"] {
-  position: relative !important;
+[data-testid="stFileUploaderDropzone"] [role="listitem"] {{
   background-color: var(--fs-surface) !important;
   border: 1px solid var(--fs-border) !important;
-  border-radius: 12px !important;
-  padding: 8px 26px 8px 10px !important;
+  border-radius: 10px !important;
   color: var(--fs-ink) !important;
-  overflow: visible !important;
-}
+}}
 
-/* Position each receipt's remove/delete icon at the top-right corner of the thumbnail card */
-[data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"] button,
-[data-testid="stFileUploaderDropzone"] ul > li button,
-[data-testid="stFileUploaderDropzone"] [role="listitem"] button {
-  position: absolute !important;
-  top: -7px !important;
-  right: -7px !important;
-  width: 22px !important;
-  height: 22px !important;
-  min-width: 22px !important;
-  min-height: 22px !important;
-  padding: 0 !important;
-  border-radius: 999px !important;
-  background-color: var(--fs-danger-bg) !important;
-  color: var(--fs-danger-ink) !important;
-  border: 1px solid var(--fs-danger-ink) !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25) !important;
-  opacity: 1 !important;
-  z-index: 5 !important;
-}
-
-[data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"] button *,
-[data-testid="stFileUploaderDropzone"] ul > li button *,
-[data-testid="stFileUploaderDropzone"] [role="listitem"] button * {
-  color: var(--fs-danger-ink) !important;
-  fill: var(--fs-danger-ink) !important;
-  width: 13px !important;
-  height: 13px !important;
-}
-
-/* Main Browse / Upload button (not per-file delete buttons) */
-[data-testid="stFileUploaderDropzone"] > section > button,
-[data-testid="stFileUploaderDropzone"] > div > button {
-  position: static !important;
-  width: auto !important;
-  height: auto !important;
+/* High-visibility Upload button */
+[data-testid="stFileUploaderDropzone"] button {{
   background-color: var(--fs-upload-btn-bg) !important;
   color: var(--fs-upload-btn-ink) !important;
   border: 2px solid var(--fs-accent-strong) !important;
@@ -262,27 +277,107 @@ THEME_STYLES = """
   opacity: 1 !important;
   cursor: pointer !important;
   transition: transform 0.14s ease, background-color 0.15s ease, box-shadow 0.15s ease;
-}
+}}
 
-[data-testid="stFileUploaderDropzone"] > section > button:hover,
-[data-testid="stFileUploaderDropzone"] > div > button:hover {
+[data-testid="stFileUploaderDropzone"] button:hover {{
   background-color: var(--fs-upload-btn-hover) !important;
   box-shadow: 0 8px 22px rgba(245, 158, 11, 0.38) !important;
   transform: translateY(-1px);
-}
+}}
 
-[data-testid="stFileUploaderDropzone"] > section > button *,
-[data-testid="stFileUploaderDropzone"] > div > button * {
+[data-testid="stFileUploaderDropzone"] button:active {{
+  transform: translateY(0);
+}}
+
+[data-testid="stFileUploaderDropzone"] button * {{
   color: var(--fs-upload-btn-ink) !important;
   fill: var(--fs-upload-btn-ink) !important;
   font-weight: 700 !important;
-  width: auto !important;
-  height: auto !important;
-}
+}}
+
+/* Compact receipt thumbnail tiles with top-right delete button */
+.fs-thumb-grid {{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}}
+
+.fs-thumb-card {{
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background-color: var(--fs-surface-subtle);
+  border: 1px solid var(--fs-border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  max-width: 230px;
+  color: var(--fs-ink);
+}}
+
+.fs-thumb-badge {{
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background-color: var(--fs-surface);
+  border: 1px solid var(--fs-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fs-accent);
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}}
+
+.fs-thumb-text {{
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}}
+
+.fs-thumb-name {{
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fs-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}}
+
+.fs-thumb-size {{
+  font-size: 11px;
+  color: var(--fs-muted);
+}}
+
+/* Top-right delete icon button on each receipt tile */
+.fs-tile-delete .stButton > button {{
+  position: relative !important;
+  top: -10px !important;
+  right: 4px !important;
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  background-color: var(--fs-danger-bg) !important;
+  color: var(--fs-danger-ink) !important;
+  border: 1px solid var(--fs-danger-ink) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25) !important;
+}}
+
+.fs-tile-delete .stButton > button:hover {{
+  filter: brightness(1.08);
+}}
 
 /* Primary action buttons */
 .stButton > button[kind="primary"],
-.stDownloadButton > button[kind="primary"] {
+.stDownloadButton > button[kind="primary"] {{
   background-color: var(--fs-primary) !important;
   border: 1px solid rgba(245, 158, 11, 0.45) !important;
   color: var(--fs-primary-ink) !important;
@@ -291,28 +386,28 @@ THEME_STYLES = """
   padding: 0.52rem 1.35rem !important;
   box-shadow: 0 3px 10px rgba(15, 23, 42, 0.14) !important;
   transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
-}
+}}
 
 .stButton > button[kind="primary"]:hover,
-.stDownloadButton > button[kind="primary"]:hover {
+.stDownloadButton > button[kind="primary"]:hover {{
   background-color: var(--fs-primary-hover) !important;
   border-color: var(--fs-accent) !important;
   color: var(--fs-primary-ink) !important;
-}
+}}
 
 .stButton > button[kind="primary"] *,
-.stDownloadButton > button[kind="primary"] * {
+.stDownloadButton > button[kind="primary"] * {{
   color: var(--fs-primary-ink) !important;
-}
+}}
 
-.fs-header {
+.fs-header {{
   display: flex;
   align-items: center;
   gap: 14px;
   margin-bottom: 24px;
-}
+}}
 
-.fs-app-icon {
+.fs-app-icon {{
   width: 48px;
   height: 48px;
   border-radius: 14px;
@@ -323,40 +418,40 @@ THEME_STYLES = """
   justify-content: center;
   box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
   flex-shrink: 0;
-}
+}}
 
-.fs-title {
+.fs-title {{
   font-size: 25px;
   font-weight: 800;
   letter-spacing: -0.025em;
   color: var(--fs-ink);
   line-height: 1.2;
   margin: 0;
-}
+}}
 
-.fs-subtitle {
+.fs-subtitle {{
   font-size: 14px;
   font-weight: 500;
   color: var(--fs-muted);
   line-height: 1.35;
   margin-top: 2px;
-}
+}}
 
-.fs-card-heading {
+.fs-card-heading {{
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.015em;
   color: var(--fs-ink);
   margin: 0 0 4px 0;
-}
+}}
 
-.fs-card-meta {
+.fs-card-meta {{
   font-size: 13px;
   color: var(--fs-muted);
   margin: 0 0 16px 0;
-}
+}}
 
-.fs-count-pill {
+.fs-count-pill {{
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -366,14 +461,14 @@ THEME_STYLES = """
   background-color: var(--fs-accent-soft);
   padding: 5px 12px;
   border-radius: 999px;
-}
+}}
 
-.fs-footer {
+.fs-footer {{
   text-align: center;
   font-size: 12px;
   color: var(--fs-muted);
   margin-top: 32px;
-}
+}}
 </style>
 """
 
@@ -395,9 +490,20 @@ HEADER_HTML = """
 """
 
 
+@dataclass
+class UploadItem:
+    """Stored representation of a single uploaded file so individual items can be removed."""
+
+    uid: str
+    name: str
+    size: int
+    data: bytes
+
+
 def _init_session_state() -> None:
     """Initialize session state keys."""
     st.session_state.setdefault("upload_sig", None)
+    st.session_state.setdefault("active_uploads", [])
     st.session_state.setdefault("results", None)
     st.session_state.setdefault("rows", [])
     st.session_state.setdefault("scan_errors", [])
@@ -432,12 +538,12 @@ def _format_size(num_bytes: int) -> str:
 
 @dataclass
 class UploadBatch:
-    """Result of screening the files picked in the uploader."""
+    """Result of screening the active uploaded files."""
 
-    files: list[Any]
-    receipts: list[Any]
-    skipped: list[Any]
-    oversized: list[Any]
+    files: list[UploadItem]
+    receipts: list[UploadItem]
+    skipped: list[UploadItem]
+    oversized: list[UploadItem]
     total_bytes: int
 
     @property
@@ -461,16 +567,16 @@ class UploadBatch:
         return max(1, math.ceil(self.bytes_to_remove / average)) if average else 1
 
 
-def _screen_uploads(files: list[Any]) -> UploadBatch:
+def _screen_uploads(files: list[UploadItem]) -> UploadBatch:
     """Classify uploads by supported type and per-file size."""
-    receipts: list[Any] = []
-    skipped: list[Any] = []
-    oversized: list[Any] = []
+    receipts: list[UploadItem] = []
+    skipped: list[UploadItem] = []
+    oversized: list[UploadItem] = []
     total_bytes = 0
     for f in files:
-        size = int(getattr(f, "size", 0) or 0)
+        size = int(f.size or 0)
         total_bytes += size
-        if _file_extension(getattr(f, "name", "")) not in SUPPORTED_EXTENSION_SET:
+        if _file_extension(f.name) not in SUPPORTED_EXTENSION_SET:
             skipped.append(f)
         elif size > MAX_FILE_BYTES:
             oversized.append(f)
@@ -500,7 +606,7 @@ def _clean_total(val: Any) -> float | None:
         return None
 
 
-def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
+def _scan_batch(files: list[UploadItem], config: ExtractorConfig) -> None:
     """Extract required fields for each uploaded receipt image."""
     new_results: list[ExtractionResult] = []
     scan_errors: list[str] = []
@@ -520,7 +626,7 @@ def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
             rotation_degrees=0,
         )
         res = extract_receipt(
-            file_obj.getvalue(),
+            file_obj.data,
             file_name=file_obj.name,
             config=row_cfg,
         )
@@ -569,7 +675,7 @@ def _build_display_dataframe(rows: list[dict[str, Any]]) -> pd.DataFrame:
 def main() -> None:
     _init_session_state()
 
-    st.markdown(THEME_STYLES, unsafe_allow_html=True)
+    st.markdown(_build_theme_css(_is_dark_theme()), unsafe_allow_html=True)
     st.markdown(HEADER_HTML, unsafe_allow_html=True)
 
     config = ExtractorConfig.from_env()
@@ -606,19 +712,30 @@ def main() -> None:
             ),
         )
 
-        if not uploaded_files:
-            st.session_state["upload_sig"] = None
+        current_sig = _file_signature(uploaded_files or [])
+        if current_sig != st.session_state["upload_sig"]:
+            st.session_state["upload_sig"] = current_sig
+            st.session_state["active_uploads"] = [
+                UploadItem(
+                    uid=f"{i}_{getattr(f, 'file_id', '')}_{getattr(f, 'name', '')}",
+                    name=str(getattr(f, "name", "file")),
+                    size=int(getattr(f, "size", 0) or 0),
+                    data=f.getvalue(),
+                )
+                for i, f in enumerate(uploaded_files or [])
+            ]
+            st.session_state["results"] = None
+            st.session_state["rows"] = []
+            st.session_state["scan_errors"] = []
+
+        active_uploads: list[UploadItem] = st.session_state["active_uploads"]
+
+        if not active_uploads:
             st.session_state["results"] = None
             st.session_state["rows"] = []
             st.session_state["scan_errors"] = []
         else:
-            batch = _screen_uploads(uploaded_files)
-            current_sig = _file_signature(uploaded_files)
-            if st.session_state["upload_sig"] != current_sig:
-                st.session_state["upload_sig"] = current_sig
-                st.session_state["results"] = None
-                st.session_state["rows"] = []
-                st.session_state["scan_errors"] = []
+            batch = _screen_uploads(active_uploads)
 
             if batch.over_total_limit:
                 st.error(
@@ -632,8 +749,7 @@ def main() -> None:
 
             if batch.oversized:
                 names = ", ".join(
-                    f"{f.name} ({_format_size(int(getattr(f, 'size', 0) or 0))})"
-                    for f in batch.oversized
+                    f"{f.name} ({_format_size(f.size)})" for f in batch.oversized
                 )
                 st.error(
                     f"**File too large.** The per-file limit is "
@@ -643,7 +759,7 @@ def main() -> None:
                 )
 
             if batch.skipped:
-                names = ", ".join(str(getattr(f, "name", "file")) for f in batch.skipped)
+                names = ", ".join(f.name for f in batch.skipped)
                 st.warning(
                     f"**{len(batch.skipped)} selected file(s) will be skipped** "
                     f"because they are not supported receipt images "
@@ -658,6 +774,44 @@ def main() -> None:
                     f"{SUPPORTED_FORMAT_LABEL} image to extract data.",
                     icon=":material/error:",
                 )
+
+            deleted_uid: str | None = None
+            cols_per_row = 3
+            for row_start in range(0, len(active_uploads), cols_per_row):
+                row_items = active_uploads[row_start : row_start + cols_per_row]
+                grid_cols = st.columns(cols_per_row, gap="small")
+                for col_idx, item in enumerate(row_items):
+                    with grid_cols[col_idx]:
+                        c_card, c_btn = st.columns([8.5, 1.5], gap="xxsmall")
+                        with c_card:
+                            st.markdown(
+                                f'<div class="fs-thumb-card">'
+                                f'<div class="fs-thumb-badge">IMG</div>'
+                                f'<div class="fs-thumb-text">'
+                                f'<span class="fs-thumb-name" title="{item.name}">{item.name}</span>'
+                                f'<span class="fs-thumb-size">{_format_size(item.size)}</span>'
+                                f"</div>"
+                                f"</div>",
+                                unsafe_allow_html=True,
+                            )
+                        with c_btn:
+                            st.markdown('<div class="fs-tile-delete">', unsafe_allow_html=True)
+                            if st.button(
+                                "×",
+                                key=f"del_{item.uid}",
+                                help=f"Remove {item.name}",
+                            ):
+                                deleted_uid = item.uid
+                            st.markdown("</div>", unsafe_allow_html=True)
+
+            if deleted_uid is not None:
+                st.session_state["active_uploads"] = [
+                    u for u in active_uploads if u.uid != deleted_uid
+                ]
+                st.session_state["results"] = None
+                st.session_state["rows"] = []
+                st.session_state["scan_errors"] = []
+                st.rerun()
 
             st.markdown("<div style='height: 12px'></div>", unsafe_allow_html=True)
             btn_col, info_col = st.columns([1.8, 4.2], vertical_alignment="center")
