@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import html
 import math
 import os
 from dataclasses import dataclass
@@ -16,7 +14,6 @@ from src.excel_export import export_rows_to_xlsx, sanitize_rows_for_export
 from src.extractor import (
     OCR_INSTALL_HINT,
     ExtractorConfig,
-    backend_label,
     extract_receipt,
     rapidocr_available,
 )
@@ -61,13 +58,43 @@ THEME_STYLES = """
   --fs-surface: #ffffff;
   --fs-surface-subtle: #f9fafc;
   --fs-ink: #111827;
-  --fs-muted: #6b7280;
-  --fs-border: rgba(17, 24, 39, 0.08);
+  --fs-muted: #4b5563;
+  --fs-border: rgba(17, 24, 39, 0.12);
+  --fs-drop-border: rgba(30, 41, 59, 0.28);
+  --fs-drop-hover-bg: rgba(245, 158, 11, 0.08);
   --fs-primary: #1e293b;
   --fs-primary-hover: #0f172a;
+  --fs-primary-ink: #ffffff;
+  --fs-secondary-btn-bg: #eef2f6;
+  --fs-secondary-btn-hover: #e2e8f0;
+  --fs-secondary-btn-ink: #111827;
   --fs-accent: #f59e0b;
   --fs-accent-strong: #d97706;
-  --fs-accent-soft: rgba(245, 158, 11, 0.14);
+  --fs-accent-soft: rgba(245, 158, 11, 0.16);
+  --fs-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fs-bg: #0e1117;
+    --fs-surface: #161b22;
+    --fs-surface-subtle: #1c222b;
+    --fs-ink: #f3f4f6;
+    --fs-muted: #9ca3af;
+    --fs-border: rgba(243, 244, 246, 0.14);
+    --fs-drop-border: rgba(245, 158, 11, 0.42);
+    --fs-drop-hover-bg: rgba(245, 158, 11, 0.12);
+    --fs-primary: #f59e0b;
+    --fs-primary-hover: #fbbf24;
+    --fs-primary-ink: #111827;
+    --fs-secondary-btn-bg: #262f3d;
+    --fs-secondary-btn-hover: #323e50;
+    --fs-secondary-btn-ink: #f9fafb;
+    --fs-accent: #f59e0b;
+    --fs-accent-strong: #fbbf24;
+    --fs-accent-soft: rgba(245, 158, 11, 0.18);
+    --fs-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  }
 }
 
 .stApp {
@@ -82,17 +109,26 @@ THEME_STYLES = """
   max-width: 1080px;
 }
 
+.fs-center-shell {
+  max-width: 780px;
+  margin: 0 auto;
+}
+
 /* Uploaded file chips: keep the per-file remove buttons visible */
 [data-testid="stFileChips"] {
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
 [data-testid="stFileChip"] {
   border-radius: 10px;
+  background-color: var(--fs-surface-subtle) !important;
+  color: var(--fs-ink) !important;
+  border: 1px solid var(--fs-border) !important;
 }
 
 [data-testid="stFileChipName"] {
   font-weight: 600;
+  color: var(--fs-ink) !important;
 }
 
 /* Hide floating dataframe element toolbar */
@@ -115,34 +151,76 @@ THEME_STYLES = """
   background-color: var(--fs-surface);
   border: 1px solid var(--fs-border) !important;
   border-radius: 18px !important;
-  padding: 24px 28px !important;
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+  padding: 26px 30px !important;
+  box-shadow: var(--fs-shadow);
+  color: var(--fs-ink);
 }
 
-/* Dropzone styling */
+/* Large centered dropzone styling */
 [data-testid="stFileUploaderDropzone"] {
   background-color: var(--fs-surface-subtle) !important;
-  border: 1.5px dashed rgba(30, 41, 59, 0.22) !important;
-  border-radius: 14px !important;
-  padding: 22px 20px !important;
+  border: 1.5px dashed var(--fs-drop-border) !important;
+  border-radius: 16px !important;
+  min-height: 220px !important;
+  padding: 36px 28px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-align: center !important;
+  color: var(--fs-ink) !important;
   transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 
 [data-testid="stFileUploaderDropzone"]:hover {
   border-color: var(--fs-accent-strong) !important;
-  background-color: rgba(245, 158, 11, 0.05) !important;
+  background-color: var(--fs-drop-hover-bg) !important;
 }
 
-/* Primary action buttons (consistent Slate-Indigo + Warm Amber accent) */
+/* Permanently hide Streamlit's built-in "200MB per file" limit label */
+[data-testid="stFileUploaderDropzone"] small,
+[data-testid="stFileUploaderDropzoneInstructions"] small,
+[data-testid="stFileUploaderDropzoneInstructions"] span:last-of-type,
+[data-testid="stFileUploaderDropzoneInstructions"] > div > span:last-child {
+  display: none !important;
+}
+
+[data-testid="stFileUploaderDropzone"] *,
+[data-testid="stFileUploaderDropzone"] span,
+[data-testid="stFileUploaderDropzone"] div {
+  color: var(--fs-ink) !important;
+}
+
+[data-testid="stFileUploaderDropzone"] button {
+  background-color: var(--fs-secondary-btn-bg) !important;
+  color: var(--fs-secondary-btn-ink) !important;
+  border: 1px solid var(--fs-border) !important;
+  border-radius: 999px !important;
+  font-weight: 600 !important;
+  padding: 0.45rem 1.15rem !important;
+  opacity: 1 !important;
+}
+
+[data-testid="stFileUploaderDropzone"] button:hover {
+  background-color: var(--fs-secondary-btn-hover) !important;
+  border-color: var(--fs-accent) !important;
+}
+
+[data-testid="stFileUploaderDropzone"] button * {
+  color: var(--fs-secondary-btn-ink) !important;
+  fill: var(--fs-secondary-btn-ink) !important;
+}
+
+/* Primary action buttons */
 .stButton > button[kind="primary"],
 .stDownloadButton > button[kind="primary"] {
   background-color: var(--fs-primary) !important;
-  border: 1px solid rgba(245, 158, 11, 0.35) !important;
-  color: #ffffff !important;
+  border: 1px solid rgba(245, 158, 11, 0.45) !important;
+  color: var(--fs-primary-ink) !important;
   border-radius: 999px !important;
   font-weight: 600 !important;
-  padding: 0.52rem 1.3rem !important;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12) !important;
+  padding: 0.52rem 1.35rem !important;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.14) !important;
   transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -150,6 +228,12 @@ THEME_STYLES = """
 .stDownloadButton > button[kind="primary"]:hover {
   background-color: var(--fs-primary-hover) !important;
   border-color: var(--fs-accent) !important;
+  color: var(--fs-primary-ink) !important;
+}
+
+.stButton > button[kind="primary"] *,
+.stDownloadButton > button[kind="primary"] * {
+  color: var(--fs-primary-ink) !important;
 }
 
 .fs-header {
@@ -168,7 +252,7 @@ THEME_STYLES = """
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
   flex-shrink: 0;
 }
 
@@ -200,7 +284,7 @@ THEME_STYLES = """
 .fs-card-meta {
   font-size: 13px;
   color: var(--fs-muted);
-  margin: 0 0 14px 0;
+  margin: 0 0 16px 0;
 }
 
 .fs-count-pill {
@@ -209,17 +293,16 @@ THEME_STYLES = """
   gap: 6px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--fs-primary);
+  color: var(--fs-ink);
   background-color: var(--fs-accent-soft);
   padding: 5px 12px;
   border-radius: 999px;
-  margin-bottom: 14px;
 }
 
 .fs-footer {
   text-align: center;
   font-size: 12px;
-  color: #9ca3af;
+  color: var(--fs-muted);
   margin-top: 32px;
 }
 </style>
@@ -252,11 +335,7 @@ def _init_session_state() -> None:
 
 
 def _file_signature(files: list[Any]) -> list[tuple[str, int, str]]:
-    """Create a deterministic signature for the uploaded file list.
-
-    Uses Streamlit's per-upload file id instead of hashing the bytes so that
-    large batches are not re-read on every rerun.
-    """
+    """Create a deterministic signature for the uploaded file list."""
     return [
         (
             str(getattr(f, "name", "")),
@@ -371,12 +450,14 @@ def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
             timeout_seconds=config.timeout_seconds,
             rotation_degrees=0,
         )
-        res = extract_receipt(file_obj.getvalue(),
-                              file_name=file_obj.name, config=row_cfg)
+        res = extract_receipt(
+            file_obj.getvalue(),
+            file_name=file_obj.name,
+            config=row_cfg,
+        )
         new_results.append(res)
         if res.status == "error":
-            detail = "; ".join(
-                res.warnings) if res.warnings else "Unknown extraction error"
+            detail = "; ".join(res.warnings) if res.warnings else "Unknown extraction error"
             scan_errors.append(f"{file_obj.name}: {detail}")
 
     progress.empty()
@@ -432,11 +513,14 @@ def main() -> None:
             icon=":material/error:",
         )
 
+    st.markdown('<div class="fs-center-shell">', unsafe_allow_html=True)
     with st.container(border=True):
         st.markdown(
-            '<div class="fs-card-heading">Upload Taxi Receipts</div>', unsafe_allow_html=True)
+            '<div class="fs-card-heading">Upload Taxi Receipts</div>',
+            unsafe_allow_html=True,
+        )
         st.markdown(
-            f'<div class="fs-card-meta">{SUPPORTED_FORMAT_LABEL}  Max {MAX_TOTAL_SIZE_LABEL} per upload</div>',
+            f'<div class="fs-card-meta">{SUPPORTED_FORMAT_LABEL} · Max {MAX_TOTAL_SIZE_LABEL} per upload</div>',
             unsafe_allow_html=True,
         )
 
@@ -519,11 +603,9 @@ def main() -> None:
                     icon=":material/error:",
                 )
 
-            st.markdown("<div style='height: 10px'></div>",
-                        unsafe_allow_html=True)
-            btn_col, info_col = st.columns(
-                [1.6, 4.4], vertical_alignment="center")
-            can_extract = bool(batch.receipts) and not batch.blocked
+            st.markdown("<div style='height: 12px'></div>", unsafe_allow_html=True)
+            btn_col, info_col = st.columns([1.8, 4.2], vertical_alignment="center")
+            can_extract = bool(batch.receipts) and not batch.blocked and not ocr_missing
             with btn_col:
                 extract_clicked = st.button(
                     "Extract Receipts",
@@ -545,12 +627,12 @@ def main() -> None:
             if extract_clicked and can_extract:
                 _scan_batch(batch.receipts, config)
                 st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
     scan_errors: list[str] = st.session_state.get("scan_errors") or []
     results: list[ExtractionResult] = st.session_state.get("results") or []
     if scan_errors:
-        all_failed = bool(results) and all(
-            r.status == "error" for r in results)
+        all_failed = bool(results) and all(r.status == "error" for r in results)
         details = "\n".join(f"- {err}" for err in scan_errors[:5])
         if all_failed:
             st.error(
@@ -566,51 +648,22 @@ def main() -> None:
     if st.session_state["results"] is not None:
         sanitized_rows, _ = sanitize_rows_for_export(rows)
         display_df = _build_display_dataframe(sanitized_rows)
-        editor_key = hashlib.sha1(
-            str(st.session_state.get("upload_sig")).encode("utf-8")
-        ).hexdigest()[:10]
+        xlsx_bytes = export_rows_to_xlsx(sanitized_rows)
 
         st.markdown("<div style='height: 18px'></div>", unsafe_allow_html=True)
         with st.container(border=True):
             st.markdown(
-                '<div class="fs-card-heading">Extracted Receipts</div>', unsafe_allow_html=True)
-            st.markdown(
-                f'<div class="fs-count-pill">Total extracted receipts: {len(display_df)} need review</div>',
+                '<div class="fs-card-heading">Extracted Receipts</div>',
                 unsafe_allow_html=True,
             )
-            # Explain why some records need review
-            st.caption(
-                f"{sum(1 for r in results if r.status != 'ok')} receipt(s) need review: some fields were faded, stamped, or had ambiguous totals. You can edit any cell above."
-            )
-            edited_df = st.data_editor(
-                display_df,
-                use_container_width=True,
-                hide_index=True,
-                num_rows="fixed",
-                disabled=["Date", "Time", "Total", "File Name"],
-                key=f"review_editor_{editor_key}",
-                column_config={
-                    "Date": st.column_config.TextColumn("Date"),
-                    "Time": st.column_config.TextColumn("Time"),
-                    "Total": st.column_config.TextColumn("Total"),
-                    "File Name": st.column_config.TextColumn("File Name"),
-                },
-            )
-            
 
-            edited_rows, edit_warnings = sanitize_rows_for_export(
-                edited_df.to_dict("records"))
-            if edit_warnings:
-                st.warning(
-                    "Some edited values are invalid and will export as blank:\n"
-                    + "\n".join(f"- {w}" for w in edit_warnings[:5])
+            top_left, top_right = st.columns([3.8, 1.8], vertical_alignment="center")
+            with top_left:
+                st.markdown(
+                    f'<div class="fs-count-pill">Total extracted receipts: {len(display_df)}</div>',
+                    unsafe_allow_html=True,
                 )
-            xlsx_bytes = export_rows_to_xlsx(edited_rows)
-
-            dl_l, dl_r = st.columns([4, 1.6], vertical_alignment="center")
-            with dl_l:
-                st.caption("Exactly one row per uploaded receipt.")
-            with dl_r:
+            with top_right:
                 st.download_button(
                     label="Download Excel (.xlsx)",
                     data=xlsx_bytes,
@@ -621,6 +674,18 @@ def main() -> None:
                     key="download_excel_btn",
                     use_container_width=True,
                 )
+
+            st.dataframe(
+                display_df,
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Date": st.column_config.TextColumn("Date"),
+                    "Time": st.column_config.TextColumn("Time"),
+                    "Total": st.column_config.TextColumn("Total"),
+                    "File Name": st.column_config.TextColumn("File Name"),
+                },
+            )
 
     st.markdown(
         '<div class="fs-footer">FareSheet · Taxi Receipt to Excel Converter</div>',
