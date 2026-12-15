@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Optional
 
 import requests
@@ -248,6 +250,36 @@ def _extract_with_gemini(
 
 _RAPID_OCR_INSTANCE: Any = None
 
+OCR_INSTALL_HINT = (
+    "Offline OCR engine (RapidOCR) is not installed in this environment. "
+    "Add `rapidocr` and `onnxruntime` to requirements.txt and redeploy, "
+    "or set GEMINI_API_KEY / OPENAI_API_KEY in Streamlit secrets to use Vision extraction."
+)
+
+
+@lru_cache(maxsize=1)
+def rapidocr_available() -> bool:
+    """Return True when a supported RapidOCR package is importable in this environment."""
+    return any(
+        importlib.util.find_spec(name) is not None
+        for name in ("rapidocr", "rapidocr_onnxruntime")
+    )
+
+
+def backend_label(config: ExtractorConfig) -> str:
+    """Human-readable name of the active extraction backend for UI display."""
+    if config.mode == "gemini":
+        return f"Gemini Vision ({config.model})"
+    if config.mode == "openai_compatible":
+        return f"Vision API ({config.model})"
+    if config.mode == "offline_ocr":
+        return (
+            "Offline OCR (RapidOCR)"
+            if rapidocr_available()
+            else "Offline OCR (RapidOCR) - not installed"
+        )
+    return config.mode
+
 
 def _get_rapidocr() -> Any:
     """Lazily initialize RapidOCR so imports stay fast when unused."""
@@ -259,10 +291,7 @@ def _get_rapidocr() -> Any:
             try:
                 from rapidocr import RapidOCR
             except ImportError as exc:
-                raise ImportError(
-                    "RapidOCR is not installed. Ensure rapidocr-onnxruntime is in requirements.txt "
-                    "or configure a Vision API key in Streamlit Secrets."
-                ) from exc
+                raise ImportError(OCR_INSTALL_HINT) from exc
         _RAPID_OCR_INSTANCE = RapidOCR()
     return _RAPID_OCR_INSTANCE
 
@@ -431,6 +460,8 @@ def extract_receipt(
     cfg = config or ExtractorConfig.from_env()
     try:
         if cfg.mode == "offline_ocr":
+            if not rapidocr_available():
+                raise ImportError(OCR_INSTALL_HINT)
             return _extract_with_rapidocr(image_bytes, file_name=file_name, rotation_degrees=cfg.rotation_degrees)
 
         prepared = prepare_receipt_images(

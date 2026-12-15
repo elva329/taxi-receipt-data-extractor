@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import math
 from typing import Any
 
@@ -10,7 +11,13 @@ import pandas as pd
 import streamlit as st
 
 from src.excel_export import export_rows_to_xlsx, sanitize_rows_for_export
-from src.extractor import ExtractorConfig, extract_receipt
+from src.extractor import (
+    OCR_INSTALL_HINT,
+    ExtractorConfig,
+    backend_label,
+    extract_receipt,
+    rapidocr_available,
+)
 from src.models import ExtractionResult
 
 st.set_page_config(
@@ -313,11 +320,20 @@ def main() -> None:
 
     config = ExtractorConfig.from_env()
 
+    ocr_missing = config.mode == "offline_ocr" and not rapidocr_available()
+    if ocr_missing:
+        st.error(
+            "**Extraction engine unavailable in this deployment.** "
+            f"{OCR_INSTALL_HINT}",
+            icon=":material/error:",
+        )
+
     with st.container(border=True):
         st.markdown(
             '<div class="fs-card-heading">Upload Taxi Receipts</div>', unsafe_allow_html=True)
         st.markdown(
-            f'<div class="fs-card-meta">JPG, PNG, WEBP, or TIF · Max {MAX_FILE_SIZE_LABEL} per file</div>',
+            f'<div class="fs-card-meta">JPG, PNG, WEBP, or TIF · Max {MAX_FILE_SIZE_LABEL} per file'
+            f' · Engine: {html.escape(backend_label(config))}</div>',
             unsafe_allow_html=True,
         )
 
@@ -374,11 +390,20 @@ def main() -> None:
                     st.rerun()
 
     scan_errors: list[str] = st.session_state.get("scan_errors") or []
+    results: list[ExtractionResult] = st.session_state.get("results") or []
     if scan_errors:
-        st.warning(
-            "Some receipts encountered extraction issues:\n"
-            + "\n".join(f"- {err}" for err in scan_errors[:5])
-        )
+        all_failed = bool(results) and all(
+            r.status == "error" for r in results)
+        details = "\n".join(f"- {err}" for err in scan_errors[:5])
+        if all_failed:
+            st.error(
+                "No receipt could be extracted. Please check the error details below, "
+                "or add a Vision API key in Streamlit secrets.\n\n" + details
+            )
+        else:
+            st.warning(
+                "Some receipts encountered extraction issues:\n" + details
+            )
 
     rows: list[dict[str, Any]] = st.session_state["rows"]
     if st.session_state["results"] is not None:

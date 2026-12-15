@@ -3,9 +3,11 @@ openpyxl>=3.1.2
 pandas>=2.2.0
 pillow>=10.3.0
 requests>=2.32.0
-# Optional / heavy dependencies (RapidOCR + ONNX Runtime) have been moved to
-# requirements-rapidocr.txt because they may be large or fail to install on
-# hosted build environments like Streamlit Cloud. Install them locally if you
-# intend to use offline_ocr extraction mode:
-#   pip install -r requirements-rapidocr.txt
-numpy>=1.26.0
+numpy>=1.26.0,<3.0.0
+
+# Offline OCR engine (default extraction backend).
+# These MUST stay in requirements.txt: Streamlit Community Cloud only installs
+# this file, so moving them out makes offline extraction fail on the deployed app.
+# rapidocr 3.x uses opencv-python-headless, which works on headless hosts.
+rapidocr>=3.0.0
+onnxruntime>=1.19.0

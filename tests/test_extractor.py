@@ -7,10 +7,12 @@ import unittest
 from PIL import Image
 
 from src.extractor import (
+    ExtractorConfig,
     _build_vlm_result,
     _extract_json_object,
     _merge_variant_results,
     _normalize_rapidocr_output,
+    backend_label,
     extract_receipt,
 )
 from src.models import ExtractionResult
@@ -65,6 +67,25 @@ class TestExtractorHelpers(unittest.TestCase):
         self.assertEqual(res.time, "")
         self.assertIsNone(res.total)
         self.assertEqual(res.status, "error")
+
+    def test_extract_receipt_reports_missing_ocr_engine_clearly(self) -> None:
+        from unittest.mock import patch
+
+        with patch("src.extractor.rapidocr_available", return_value=False):
+            res = extract_receipt(b"any-bytes", file_name="receipt.png")
+        self.assertEqual(res.status, "error")
+        message = " ".join(res.warnings)
+        self.assertIn("RapidOCR", message)
+        self.assertIn("requirements.txt", message)
+
+    def test_backend_label_flags_missing_ocr_engine(self) -> None:
+        from unittest.mock import patch
+
+        cfg = ExtractorConfig(mode="offline_ocr")
+        with patch("src.extractor.rapidocr_available", return_value=False):
+            self.assertIn("not installed", backend_label(cfg))
+        with patch("src.extractor.rapidocr_available", return_value=True):
+            self.assertNotIn("not installed", backend_label(cfg))
 
     def test_prepare_receipt_images_produces_three_variants_and_rotates(self) -> None:
         img = Image.new("RGB", (200, 100), color=(220, 40, 40))

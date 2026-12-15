@@ -1,4 +1,4 @@
-"""Headless Streamlit UI tests for CabLedger app.py."""
+"""Headless Streamlit UI tests for app.py."""
 
 import io
 from pathlib import Path
@@ -21,59 +21,54 @@ def _sample_png_bytes() -> bytes:
 
 
 class TestStreamlitApp(unittest.TestCase):
-    def test_initial_render_has_hero_and_no_sidebar(self) -> None:
+    def test_initial_render_shows_uploader_and_engine(self) -> None:
         at = AppTest.from_file(APP_PATH).run(timeout=15)
         self.assertFalse(at.exception)
         self.assertEqual(len(at.sidebar), 0)
-        self.assertTrue(any("CabLedger" in h.value for h in at.html))
-        self.assertTrue(at.button(key="try_demo_btn"))
+        rendered = " ".join(
+            m.value for m in at.markdown) + " ".join(h.value for h in at.html)
+        self.assertIn("FareSheet", rendered)
+        self.assertEqual(len(at.file_uploader), 1)
+        self.assertTrue(
+            any("Engine:" in m.value for m in at.markdown),
+            "Extraction engine status should be visible before extraction.",
+        )
 
-    def test_demo_button_scans_three_sample_receipts(self) -> None:
-        at = AppTest.from_file(APP_PATH).run(timeout=20)
-        at.button(key="try_demo_btn").click().run(timeout=25)
-        self.assertFalse(at.exception)
-        self.assertEqual(at.metric[0].value, "3")
-        self.assertEqual(at.metric[1].value, "2")
-        self.assertEqual(at.metric[2].value, "1")
-        self.assertEqual(at.metric[3].value, "¥81.00")
-
-    def test_upload_and_extract_renders_table_metrics_and_modal(self) -> None:
+    def test_upload_and_extract_renders_results_table(self) -> None:
         mocked = ExtractionResult(
             file_name="taxi_0001.jpg",
             date="2024-05-02",
-            time="",
+            time="08:15",
             total=36.5,
-            status="needs_review",
+            status="ok",
             backend="rapidocr",
         )
         with patch("src.extractor.extract_receipt", return_value=mocked):
             at = AppTest.from_file(APP_PATH).run(timeout=15)
-            at.file_uploader(key="receipt_uploader").upload("taxi_0001.jpg", _sample_png_bytes()).run(timeout=15)
+            at.file_uploader(key="receipt_uploader").upload(
+                "taxi_0001.jpg", _sample_png_bytes()).run(timeout=15)
             self.assertFalse(at.exception)
 
-            at.button(key="run_extraction_btn").click().run(timeout=15)
+            at.button(key="extract_btn").click().run(timeout=15)
             self.assertFalse(at.exception)
-            self.assertEqual(len(at.sidebar), 0)
-            self.assertEqual(at.metric[0].value, "1")
-            self.assertEqual(at.metric[1].value, "0")
-            self.assertEqual(at.metric[2].value, "1")
-            self.assertEqual(at.metric[3].value, "¥36.50")
 
-            self.assertEqual(len(at.data_editor), 1)
-            df = at.data_editor[0].value
-            self.assertEqual(list(df.columns), ["Status", "Date", "Time", "Total", "File Name", "Photo"])
-            self.assertEqual(df.iloc[0]["Status"], "Needs check")
+            self.assertEqual(len(at.dataframe), 1)
+            df = at.dataframe[0].value
+            self.assertEqual(
+                list(df.columns), ["Date", "Time", "Total", "File Name"])
             self.assertEqual(df.iloc[0]["Date"], "2024-05-02")
-            self.assertEqual(float(df.iloc[0]["Total"]), 36.5)
+            self.assertEqual(df.iloc[0]["Time"], "08:15")
+            self.assertEqual(df.iloc[0]["Total"], "36.50")
+            self.assertEqual(df.iloc[0]["File Name"], "taxi_0001.jpg")
+            self.assertTrue(at.get("download_button"))
 
-            # Open the review modal via "Check 1 issue" and save a fix
-            at.button(key="check_next_issue_btn").click().run(timeout=15)
-            self.assertFalse(at.exception)
-            at.text_input(key="modal_time_0_1").set_value("08:15")
-            at.button(key="modal_save_0_1").click().run(timeout=15)
-            self.assertFalse(at.exception)
-            self.assertEqual(at.metric[1].value, "1")
-            self.assertEqual(at.metric[2].value, "0")
+    def test_missing_ocr_engine_surfaces_actionable_error(self) -> None:
+        with patch("src.extractor.rapidocr_available", return_value=False):
+            at = AppTest.from_file(APP_PATH).run(timeout=15)
+        self.assertFalse(at.exception)
+        messages = " ".join(e.value for e in at.error)
+        self.assertIn("Extraction engine unavailable", messages)
+        self.assertIn("requirements.txt", messages)
 
 
 if __name__ == "__main__":

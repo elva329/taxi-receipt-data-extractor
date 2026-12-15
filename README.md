@@ -34,7 +34,7 @@ pip install -r requirements.txt
 # 3. (Optional) Set an API key for Vision LLM mode
 # export GEMINI_API_KEY="your-key-here"
 # or for OpenAI-compatible:
-export OPENAI_API_KEY="f4a9cfea16ce480aaa9253aff69662f8"
+# export OPENAI_API_KEY="your-key-here"
 
 # 4. Launch the Streamlit app
 streamlit run app.py
@@ -60,10 +60,28 @@ $env:GEMINI_API_KEY="your-key-here"
 streamlit run app.py
 ```
 
+## Deploying to Streamlit Community Cloud
+
+- `requirements.txt` **must include the OCR engine**. Streamlit Cloud only installs that file, so
+  `rapidocr` and `onnxruntime` are listed there; without them the deployed app cannot extract
+  receipts in the default offline mode.
+- No API key is required for the default **Offline OCR** mode.
+- To use Vision extraction instead, add secrets in the Streamlit Cloud app settings
+  (*Settings → Secrets*):
+
+  ```toml
+  GEMINI_API_KEY = "your-gemini-key"
+  # or
+  OPENAI_API_KEY = "your-openai-key"
+  OPENAI_MODEL = "gpt-4o-mini"
+  ```
+
+- Reboot the app after changing `requirements.txt` or secrets.
+
 ## How to Use (4 Steps)
 
 1. **Upload Receipt Images**: Drag and drop one or more receipt images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`).
-2. **Extract Data**: Choose an extraction engine in the sidebar (Offline OCR or Vision API) and click **Run Extraction**.
+2. **Extract Data**: Upload one or more receipt images and click **Extract Receipts**. Offline OCR is used by default; Vision API is used automatically when an API key is configured in the environment or Streamlit secrets.
 3. **Review & Correct**: Check any highlighted warnings in the Receipt Inspector, compare against the original/red-stamp-suppressed image, rotate & re-extract if sideways, and edit cells directly in the table.
 4. **Download Excel**: Click **Download Excel (.xlsx)** to save `taxi_receipts_extracted.xlsx` with numeric `Total` values and true blank cells for missing fields.
 
