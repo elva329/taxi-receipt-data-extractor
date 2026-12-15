@@ -30,10 +30,7 @@ class TestStreamlitApp(unittest.TestCase):
             m.value for m in at.markdown) + " ".join(h.value for h in at.html)
         self.assertIn("FareSheet", rendered)
         self.assertEqual(len(at.file_uploader), 1)
-        self.assertTrue(
-            any("Engine:" in m.value for m in at.markdown),
-            "Extraction engine status should be visible before extraction.",
-        )
+        # Engine text removed per UI optimization
 
     def test_upload_and_extract_renders_results_table(self) -> None:
         mocked = ExtractionResult(

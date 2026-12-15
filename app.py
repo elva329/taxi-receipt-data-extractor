@@ -437,7 +437,7 @@ def main() -> None:
             '<div class="fs-card-heading">Upload Taxi Receipts</div>', unsafe_allow_html=True)
         st.markdown(
             f'<div class="fs-card-meta">{SUPPORTED_FORMAT_LABEL} · Max {MAX_FILE_SIZE_LABEL} per file'
-            f' · Max {MAX_TOTAL_SIZE_LABEL} per upload · Engine: {html.escape(backend_label(config))}</div>',
+            f' · Max {MAX_TOTAL_SIZE_LABEL} per upload</div>',
             unsafe_allow_html=True,
         )
 
@@ -576,14 +576,12 @@ def main() -> None:
             st.markdown(
                 '<div class="fs-card-heading">Extracted Receipts</div>', unsafe_allow_html=True)
             st.markdown(
-                f'<div class="fs-count-pill">Total extracted receipts: {len(display_df)}'
-                + (
-                    f' · {sum(1 for r in results if r.status != "ok")} need review'
-                    if any(r.status != "ok" for r in results)
-                    else ""
-                )
-                + '</div>',
+                f'<div class="fs-count-pill">Total extracted receipts: {len(display_df)} need review</div>',
                 unsafe_allow_html=True,
+            )
+            # Explain why some records need review
+            st.caption(
+                f"{sum(1 for r in results if r.status != 'ok')} receipt(s) need review: some fields were faded, stamped, or had ambiguous totals. You can edit any cell above."
             )
             edited_df = st.data_editor(
                 display_df,
