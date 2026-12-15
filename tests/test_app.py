@@ -32,15 +32,6 @@ class TestStreamlitApp(unittest.TestCase):
         self.assertEqual(len(at.file_uploader), 1)
         # Engine text removed per UI optimization
 
-    def test_uploaded_receipt_shows_thumbnail_preview(self) -> None:
-        at = AppTest.from_file(APP_PATH).run(timeout=15)
-        at.file_uploader(key="receipt_uploader").upload(
-            "taxi_0001.jpg", _sample_png_bytes()).run(timeout=15)
-
-        self.assertFalse(at.exception)
-        self.assertEqual(len(at.image), 1)
-        self.assertEqual(at.image[0].captions, ["taxi_0001.jpg"])
-
     def test_upload_and_extract_renders_results_table(self) -> None:
         mocked = ExtractionResult(
             file_name="taxi_0001.jpg",

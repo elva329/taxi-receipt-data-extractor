@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import html
 import math
 import os
 from dataclasses import dataclass
-from io import BytesIO
 from typing import Any
 
 import pandas as pd
 import streamlit as st
-from PIL import Image, ImageOps
 
 from src.excel_export import export_rows_to_xlsx, sanitize_rows_for_export
 from src.extractor import (
@@ -319,76 +316,53 @@ def _build_theme_css(dark_mode: bool) -> str:
 
 /* Leave room in each chip for its corner delete control */
 [data-testid="stFileChip"] {{
-  padding-right: 30px !important;
+  padding-right: 28px !important;
 }}
 
 /* Always show the chip delete control, pinned to its top-right corner */
 [data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] {{
   display: flex !important;
   position: absolute !important;
-  top: -7px !important;
-  right: -7px !important;
+  top: -6px !important;
+  right: -6px !important;
   line-height: 0 !important;
   z-index: 6 !important;
 }}
 
+/* Keep only a plain X: no filled circle, border, or shadow */
 [data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] button {{
   width: 22px !important;
   height: 22px !important;
   min-width: 22px !important;
   min-height: 22px !important;
   padding: 0 !important;
+  border: none !important;
   border-radius: 999px !important;
-  background-color: var(--fs-danger-bg) !important;
-  color: var(--fs-danger-ink) !important;
-  border: 1px solid var(--fs-danger-ink) !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--fs-muted) !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28) !important;
   opacity: 1 !important;
   cursor: pointer !important;
 }}
 
-[data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] button * {{
-  color: var(--fs-danger-ink) !important;
-  width: 13px !important;
-  height: 13px !important;
+/* Replace Streamlit's filled "cancel" glyph with a simple X */
+[data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] button > svg {{
+  display: none !important;
 }}
 
-/* Receipt thumbnail grid */
-.fs-thumb-grid-label {{
-  font-size: 12.5px;
-  font-weight: 600;
+[data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] button::after {{
+  content: "×";
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1;
   color: var(--fs-muted);
-  margin: 14px 0 6px 0;
 }}
 
-.fs-thumb-fallback {{
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  border-radius: 10px;
-  background-color: var(--fs-surface-subtle);
-  border: 1px dashed var(--fs-border);
-  color: var(--fs-muted);
-  font-size: 30px;
-}}
-
-[data-testid="stImage"] img {{
-  border-radius: 10px;
-  border: 1px solid var(--fs-border);
-  background-color: var(--fs-surface-subtle);
-}}
-
-[data-testid="stImageCaption"] {{
-  font-size: 11px !important;
-  color: var(--fs-muted) !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+[data-testid="stFileChip"] [data-testid="stFileChipDeleteBtn"] button:hover::after {{
+  color: var(--fs-danger-ink);
 }}
 
 /* Keep the main Browse / Upload button pill-shaped and centered */
@@ -574,62 +548,6 @@ def _format_size(num_bytes: int) -> str:
     if num_bytes >= 1024:
         return f"{num_bytes / 1024:.0f} KB"
     return f"{num_bytes} B"
-
-
-@st.cache_data(show_spinner=False, max_entries=256)
-def _receipt_thumbnail(data: bytes) -> bytes | None:
-    """Return a small JPEG preview of a receipt image, or None when unreadable."""
-    try:
-        with Image.open(BytesIO(data)) as image:
-            image = ImageOps.exif_transpose(image)
-            image.thumbnail((320, 320))
-            rgb = image.convert("RGB")
-        buffer = BytesIO()
-        rgb.save(buffer, format="JPEG", quality=82)
-        return buffer.getvalue()
-    except Exception:
-        return None
-
-
-def _render_receipt_thumbnails(receipts: list[Any]) -> None:
-    """Show real receipt images as a native thumbnail gallery under the uploader."""
-    if not receipts:
-        return
-
-    st.markdown(
-        f'<div class="fs-thumb-grid-label">Uploaded receipts ({len(receipts)})</div>',
-        unsafe_allow_html=True,
-    )
-    for row_start in range(0, len(receipts), 5):
-        row_files = receipts[row_start : row_start + 5]
-        cols = st.columns(5, gap="small")
-        for col, file_obj in zip(cols, row_files):
-            name = str(getattr(file_obj, "name", "receipt"))
-            with col:
-                thumbnail = _receipt_thumbnail(file_obj.getvalue())
-                if thumbnail is None:
-                    escaped_name = html.escape(name)
-                    st.markdown(
-                        f'<div class="fs-thumb-fallback" role="img" '
-                        f'aria-label="Preview unavailable for {escaped_name}">'
-                        '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" '
-                        'stroke="currentColor" stroke-width="1.6" '
-                        'stroke-linecap="round" stroke-linejoin="round" '
-                        'aria-hidden="true">'
-                        '<path d="M6 3h12a1 1 0 0 1 1 1v16l-3-1.5L12 20l-4-1.5L5 20V4a1 1 0 0 1 1-1Z"/>'
-                        '<path d="M9 8h6M9 12h6M9 16h3"/>'
-                        "</svg>"
-                        "</div>",
-                        unsafe_allow_html=True,
-                    )
-                    st.caption(name)
-                else:
-                    st.image(
-                        thumbnail,
-                        width="stretch",
-                        caption=name,
-                        alt=f"Uploaded receipt thumbnail: {name}",
-                    )
 
 
 @dataclass
@@ -860,8 +778,6 @@ def main() -> None:
                     f"{SUPPORTED_FORMAT_LABEL} image to extract data.",
                     icon=":material/error:",
                 )
-
-            _render_receipt_thumbnails(batch.receipts)
 
             st.markdown("<div style='height: 12px'></div>", unsafe_allow_html=True)
             btn_col, info_col = st.columns([1.8, 4.2], vertical_alignment="center")
