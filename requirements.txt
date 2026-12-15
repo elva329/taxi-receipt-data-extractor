@@ -3,7 +3,9 @@ openpyxl>=3.1.2
 pandas>=2.2.0
 pillow>=10.3.0
 requests>=2.32.0
-rapidocr-onnxruntime>=1.3.24; python_version < "3.13"
-rapidocr>=2.0.0; python_version >= "3.13"
-onnxruntime>=1.19.0; python_version >= "3.13"
+# Optional / heavy dependencies (RapidOCR + ONNX Runtime) have been moved to
+# requirements-rapidocr.txt because they may be large or fail to install on
+# hosted build environments like Streamlit Cloud. Install them locally if you
+# intend to use offline_ocr extraction mode:
+#   pip install -r requirements-rapidocr.txt
 numpy>=1.26.0
