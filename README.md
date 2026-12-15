@@ -1,6 +1,6 @@
 # Beijing Taxi Receipt Data Extractor
 
-A Streamlit web app that extracts structured trip expense fields (`Date`, `Time`, `Total`, `File Name`) from uploaded Beijing taxi receipt images, lets you review and edit every row side-by-side against the receipt image, and exports a clean `.xlsx` file.
+A Streamlit web app that extracts structured trip expense fields (`Date`, `Time`, `Total`, `File Name`) from uploaded taxi receipt images, lets you review and edit every row before export, and exports a clean `.xlsx` file.
 
 ## Features & Rules Enforced
 
@@ -11,10 +11,11 @@ A Streamlit web app that extracts structured trip expense fields (`Date`, `Time`
   3. `Total` (`实收金额` / `Total` actually collected, separated from `金额` / `Fare`; numeric without currency symbols or thousands separators)
   4. `File Name` (original uploaded filename, unchanged)
 - **Conservative handling**: Faded, stamped, or cropped fields that cannot be read reliably are left blank (`None`) rather than guessed.
+- **Receipt formats**: Beijing taxi invoices (including OCR labels split across adjacent rows) and Hong Kong urban-taxi receipts (`START DD/MM/YYYY HH:MM`, `TOTAL FARE HK$…`). Distance and waiting-time numbers are never mistaken for the fare.
 - **Two extraction modes**:
   - **Vision API** (Google Gemini or any OpenAI-compatible Vision endpoint including local Ollama) — recommended for stamped/faded thermal receipts.
-  - **Offline OCR (RapidOCR)** — runs locally without API keys using three views per receipt: original, red-stamp suppressed (red-channel extraction), and contrast-enhanced.
-- **Side-by-side Review Inspector**: View original or stamp-suppressed images, rotate sideways photos 90° CW and re-extract a single receipt, inspect `Fare` vs `Total` warnings, and edit values before exporting.
+  - **Offline OCR (RapidOCR)** — runs locally without API keys. A fast pass uses three views (original, red-stamp suppressed, contrast-enhanced); if fields are still missing, two local-contrast (CLAHE) views are added to recover faint thermal print.
+- **Editable review table**: Blank or incorrect cells can be corrected in the app, and the Excel download always reflects the edited values.
 
 ## Setup & Run
 
@@ -82,7 +83,7 @@ streamlit run app.py
 
 1. **Upload Receipt Images**: Drag and drop one or more receipt images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`).
 2. **Extract Data**: Upload one or more receipt images and click **Extract Receipts**. Offline OCR is used by default; Vision API is used automatically when an API key is configured in the environment or Streamlit secrets.
-3. **Review & Correct**: Check any highlighted warnings in the Receipt Inspector, compare against the original/red-stamp-suppressed image, rotate & re-extract if sideways, and edit cells directly in the table.
+3. **Review & Correct**: Blank or incorrect cells can be edited directly in the results table. The download always uses the edited values, so stamp-obscured totals can be completed manually.
 4. **Download Excel**: Click **Download Excel (.xlsx)** to save `taxi_receipts_extracted.xlsx` with numeric `Total` values and true blank cells for missing fields.
 
 ## Running Unit Tests

@@ -93,7 +93,10 @@ class TestExtractorHelpers(unittest.TestCase):
         img.save(buf, format="JPEG")
         prepared = prepare_receipt_images(buf.getvalue(), rotation_degrees=90)
         self.assertEqual(prepared.display_image.size, (100, 200))
-        self.assertEqual([name for name, _ in prepared.ocr_variants], ["original", "red_stamp_suppressed", "faded_enhanced"])
+        self.assertEqual([name for name, _ in prepared.ocr_variants], [
+                         "original", "red_stamp_suppressed", "faded_enhanced"])
+        self.assertEqual([name for name, _ in prepared.ocr_extra_variants], [
+                         "clahe_enhanced", "red_channel_clahe"])
         self.assertGreater(len(prepared.jpeg_bytes_for_vlm), 0)
 
     def test_normalize_rapidocr_output_supports_v1_tuple_and_v3_object(self) -> None:

@@ -408,16 +408,55 @@ def main() -> None:
     rows: list[dict[str, Any]] = st.session_state["rows"]
     if st.session_state["results"] is not None:
         sanitized_rows, _ = sanitize_rows_for_export(rows)
-        xlsx_bytes = export_rows_to_xlsx(sanitized_rows)
         display_df = _build_display_dataframe(sanitized_rows)
+        editor_key = hashlib.sha1(
+            str(st.session_state.get("upload_sig")).encode("utf-8")
+        ).hexdigest()[:10]
 
         st.markdown("<div style='height: 18px'></div>", unsafe_allow_html=True)
         with st.container(border=True):
-            res_l, res_r = st.columns([4, 1.6], vertical_alignment="center")
-            with res_l:
-                st.markdown(
-                    '<div class="fs-card-heading">Extracted Receipts</div>', unsafe_allow_html=True)
-            with res_r:
+            st.markdown(
+                '<div class="fs-card-heading">Extracted Receipts</div>', unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="fs-count-pill">Total extracted receipts: {len(display_df)}'
+                + (
+                    f' · {sum(1 for r in results if r.status != "ok")} need review'
+                    if any(r.status != "ok" for r in results)
+                    else ""
+                )
+                + '</div>',
+                unsafe_allow_html=True,
+            )
+            edited_df = st.data_editor(
+                display_df,
+                use_container_width=True,
+                hide_index=True,
+                num_rows="fixed",
+                disabled=["File Name"],
+                key=f"review_editor_{editor_key}",
+                column_config={
+                    "Date": st.column_config.TextColumn("Date"),
+                    "Time": st.column_config.TextColumn("Time"),
+                    "Total": st.column_config.TextColumn("Total"),
+                    "File Name": st.column_config.TextColumn("File Name"),
+                },
+            )
+            st.caption(
+                "Blank or incorrect cells can be edited above; the download reflects your edits.")
+
+            edited_rows, edit_warnings = sanitize_rows_for_export(
+                edited_df.to_dict("records"))
+            if edit_warnings:
+                st.warning(
+                    "Some edited values are invalid and will export as blank:\n"
+                    + "\n".join(f"- {w}" for w in edit_warnings[:5])
+                )
+            xlsx_bytes = export_rows_to_xlsx(edited_rows)
+
+            dl_l, dl_r = st.columns([4, 1.6], vertical_alignment="center")
+            with dl_l:
+                st.caption("Exactly one row per uploaded receipt.")
+            with dl_r:
                 st.download_button(
                     label="Download Excel (.xlsx)",
                     data=xlsx_bytes,
@@ -428,22 +467,6 @@ def main() -> None:
                     key="download_excel_btn",
                     use_container_width=True,
                 )
-
-            st.markdown(
-                f'<div class="fs-count-pill">Total extracted receipts: {len(display_df)}</div>',
-                unsafe_allow_html=True,
-            )
-            st.dataframe(
-                display_df,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Date": st.column_config.TextColumn("Date"),
-                    "Time": st.column_config.TextColumn("Time"),
-                    "Total": st.column_config.TextColumn("Total"),
-                    "File Name": st.column_config.TextColumn("File Name"),
-                },
-            )
 
     st.markdown(
         '<div class="fs-footer">FareSheet · Taxi Receipt to Excel Converter</div>',

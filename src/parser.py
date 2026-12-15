@@ -38,6 +38,8 @@ _DATE_EXCLUDE_SEGMENT_RE = re.compile(
 
 # Collected amount labels (Total / 实收金额) - highest priority.
 TOTAL_LABEL_PATTERNS = (
+    re.compile(r"\btotal\s*fare\b", re.IGNORECASE),
+    re.compile(r"总\s*车\s*费|總\s*車\s*費|车\s*费|車\s*費", re.IGNORECASE),
     re.compile(r"实\s*[收枚攻放]\s*[金全余]\s*[额领锁]", re.IGNORECASE),
     re.compile(r"[买实]\s*收\s*[金全]\s*[额领]", re.IGNORECASE),
     re.compile(r"实\s*付\s*金\s*额", re.IGNORECASE),
@@ -64,6 +66,7 @@ FARE_LABEL_PATTERNS = (
 NON_TOTAL_AMOUNT_KEYWORDS = (
     "单价",
     "里程",
+    "公里",
     "燃油",
     "附加",
     "空驶",
@@ -80,6 +83,12 @@ NON_TOTAL_AMOUNT_KEYWORDS = (
     "不含税",
     "price",
     "dist",
+    "distance",
+    "km",
+    "paid min",
+    "分钟",
+    "分鐘",
+    "min",
 )
 
 CURRENCY_AND_SPACE_RE = re.compile(r"[¥￥$元\s]|RMB|CNY", re.IGNORECASE)
@@ -144,16 +153,32 @@ def normalize_date(value: Any, *, allow_compact_yyyymmdd: bool = False) -> str:
                     return ""
                 year = 2000 + yy
                 month, day = int(m2.group(2)), int(m2.group(3))
-            elif allow_compact_yyyymmdd:
-                m8 = re.search(
-                    rf"(?<!\d)(20[0-3]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01]){trailing_boundary}",
+            else:
+                # Match trailing-year formats used by Hong Kong receipts: DD/MM/YYYY.
+                m_dmy = re.search(
+                    r"(?<!\d)(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(20\d{2}|19\d{2})(?!\d)",
                     text,
                 )
-                if not m8:
+                if m_dmy:
+                    first, second = int(m_dmy.group(1)), int(m_dmy.group(2))
+                    year = int(m_dmy.group(3))
+                    if first > 12 and second <= 12:
+                        day, month = first, second
+                    elif second > 12 and first <= 12:
+                        month, day = first, second
+                    else:
+                        # Hong Kong receipts use DD/MM/YYYY; prefer day-first when ambiguous.
+                        day, month = first, second
+                elif allow_compact_yyyymmdd:
+                    m8 = re.search(
+                        rf"(?<!\d)(20[0-3]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01]){trailing_boundary}",
+                        text,
+                    )
+                    if not m8:
+                        return ""
+                    year, month, day = int(m8.group(1)), int(m8.group(2)), int(m8.group(3))
+                else:
                     return ""
-                year, month, day = int(m8.group(1)), int(m8.group(2)), int(m8.group(3))
-            else:
-                return ""
 
     try:
         parsed = dt.date(year, month, day)
@@ -226,6 +251,18 @@ def normalize_time(value: Any) -> str:
         return ""
 
     return ""
+
+
+def is_plausible_collected_total(total: Optional[float], fare: Optional[float]) -> bool:
+    """Check that a collected Total is close to the printed Fare.
+
+    Beijing taxi meters round the fare to the nearest yuan and add small
+    surcharges, so a genuine 实收金额 stays within a couple of yuan of 金额.
+    A number far away (e.g. a distance or card balance misread) is rejected.
+    """
+    if total is None or fare is None:
+        return True
+    return abs(total - fare) <= max(2.0, abs(fare) * 0.05)
 
 
 def normalize_amount(value: Any) -> Optional[float]:
@@ -555,24 +592,41 @@ def parse_ocr_lines(
         if total_match:
             after_label = _slice_until_next_label(line[total_match.end() :])
             vals = _extract_amounts_from_text(after_label)
-            if not vals and idx + 1 < len(clean_lines):
+            if not vals or all(v <= 0 for v in vals):
                 # Sometimes the label and its number wrap across adjacent OCR lines.
-                next_line = clean_lines[idx + 1]
-                if (
-                    not _match_any_pattern(next_line, FARE_LABEL_PATTERNS)
-                    and not _has_any_keyword(next_line, NON_TOTAL_AMOUNT_KEYWORDS + WAIT_TIME_KEYWORDS)
-                    and not _match_any_pattern(next_line, TOTAL_LABEL_PATTERNS)
-                ):
-                    vals = _extract_amounts_from_text(next_line)
-            if not vals and idx - 1 >= 0 and _is_pure_amount_line(clean_lines[idx - 1]):
-                vals = _extract_amounts_from_text(clean_lines[idx - 1])
-            if len(vals) == 1:
-                if vals[0] <= 0:
-                    saw_zero_total = True
-                else:
-                    total_candidates.append(vals[0])
-            elif len(vals) > 1:
+                if idx + 1 < len(clean_lines):
+                    next_line = clean_lines[idx + 1]
+                    if (
+                        not _match_any_pattern(next_line, FARE_LABEL_PATTERNS)
+                        and not _has_any_keyword(next_line, NON_TOTAL_AMOUNT_KEYWORDS + WAIT_TIME_KEYWORDS)
+                        and not _match_any_pattern(next_line, TOTAL_LABEL_PATTERNS)
+                    ):
+                        next_vals = _extract_amounts_from_text(next_line)
+                        if any(v > 0 for v in next_vals):
+                            vals = next_vals
+                if (not vals or all(v <= 0 for v in vals)) and idx - 1 >= 0 and _is_pure_amount_line(clean_lines[idx - 1]):
+                    prev_vals = _extract_amounts_from_text(clean_lines[idx - 1])
+                    if any(v > 0 for v in prev_vals):
+                        vals = prev_vals
+                if (not vals or all(v <= 0 for v in vals)) and total_match.start() > 0:
+                    # OCR often merges the right-aligned value column onto the label row,
+                    # leaving the amount *before* 实收金额/Total.
+                    prefix = line[: total_match.start()]
+                    if (
+                        not _match_any_pattern(prefix, FARE_LABEL_PATTERNS)
+                        and not _has_any_keyword(prefix, NON_TOTAL_AMOUNT_KEYWORDS)
+                    ):
+                        prefix_vals = _extract_amounts_from_text(prefix)
+                        if len(prefix_vals) == 1 and prefix_vals[0] > 0:
+                            vals = prefix_vals
+
+            positive_vals = [v for v in vals if v > 0]
+            if len(positive_vals) == 1:
+                total_candidates.append(positive_vals[0])
+            elif len(positive_vals) > 1:
                 warnings.append("Multiple numbers near Total/实收金额; skipped ambiguous Total.")
+            elif vals:
+                saw_zero_total = True
             continue
 
         if _has_any_keyword(line, NON_TOTAL_AMOUNT_KEYWORDS):
@@ -609,6 +663,12 @@ def parse_ocr_lines(
 
     if total_value is not None and fare_value is not None and abs(total_value - fare_value) > 1e-6:
         warnings.append(f"Collected Total ({total_value:.2f}) differs from Fare ({fare_value:.2f}); used Total.")
+
+    if total_value is not None and not is_plausible_collected_total(total_value, fare_value):
+        warnings.append(
+            f"Read {total_value:.2f} near Total but it is inconsistent with Fare ({fare_value:.2f}); left Total blank."
+        )
+        total_value = None
 
     status = "ok" if (date_value and time_value and total_value is not None and not warnings) else "needs_review"
     if date_value and time_value and total_value is not None and len(warnings) == 1 and "differs from Fare" in warnings[0]:

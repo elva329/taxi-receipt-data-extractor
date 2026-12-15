@@ -16,6 +16,7 @@ class PreparedReceiptImages:
 
     display_image: Image.Image
     ocr_variants: list[tuple[str, Image.Image]]
+    ocr_extra_variants: list[tuple[str, Image.Image]]
     jpeg_bytes_for_vlm: bytes
 
 
@@ -66,6 +67,40 @@ def enhance_faded_receipt(image: Image.Image) -> Image.Image:
     return sharpened.convert("RGB")
 
 
+def _apply_clahe(image: Image.Image, clip_limit: float) -> Image.Image:
+    """Apply CLAHE to recover very faint thermal print; fall back to autocontrast."""
+    try:
+        import cv2
+        import numpy as np
+
+        gray = np.array(ImageOps.grayscale(image))
+        enhanced = cv2.createCLAHE(
+            clipLimit=clip_limit, tileGridSize=(8, 8)).apply(gray)
+        return Image.fromarray(enhanced).convert("RGB")
+    except Exception:
+        return ImageOps.autocontrast(ImageOps.grayscale(image), cutoff=1).convert("RGB")
+
+
+def enhance_faded_receipt_clahe(image: Image.Image) -> Image.Image:
+    """Stronger local-contrast enhancement for receipts with nearly invisible ink."""
+    return _apply_clahe(image, clip_limit=4.0)
+
+
+def suppress_red_stamp_clahe(image: Image.Image) -> Image.Image:
+    """Red-channel view with local contrast, to read print hidden under red stamps."""
+    red_channel = image.split()[0]
+    try:
+        import cv2
+        import numpy as np
+
+        enhanced = cv2.createCLAHE(
+            clipLimit=4.0, tileGridSize=(8, 8)).apply(np.array(red_channel))
+        return Image.fromarray(enhanced).convert("RGB")
+    except Exception:
+        contrasted = ImageOps.autocontrast(red_channel, cutoff=0.5)
+        return contrasted.convert("RGB")
+
+
 def encode_image_for_vlm(image: Image.Image, max_side: int = 1800) -> bytes:
     """Resize oversized images smoothly and encode as high-quality JPEG bytes."""
     working = image.copy()
@@ -101,8 +136,14 @@ def prepare_receipt_images(
         ("red_stamp_suppressed", suppress_red_stamp(ocr_base)),
         ("faded_enhanced", enhance_faded_receipt(ocr_base)),
     ]
+    # Stronger variants are only OCR'd when the fast pass misses fields.
+    ocr_extra_variants = [
+        ("clahe_enhanced", enhance_faded_receipt_clahe(ocr_base)),
+        ("red_channel_clahe", suppress_red_stamp_clahe(ocr_base)),
+    ]
     return PreparedReceiptImages(
         display_image=display_img,
         ocr_variants=ocr_variants,
+        ocr_extra_variants=ocr_extra_variants,
         jpeg_bytes_for_vlm=vlm_bytes,
     )

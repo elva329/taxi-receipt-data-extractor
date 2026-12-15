@@ -21,6 +21,10 @@ class TestFieldNormalizers(unittest.TestCase):
         self.assertEqual(normalize_date("2017 09 03"), "2017-09-03")
         self.assertEqual(normalize_date("2017-10-2118:02"), "2017-10-21")
         self.assertEqual(normalize_date("日期 20171021", allow_compact_yyyymmdd=True), "2017-10-21")
+        # Hong Kong receipts print DD/MM/YYYY (also accepts unambiguous MM/DD/YYYY).
+        self.assertEqual(normalize_date("START 04/11/2025 18:02"), "2025-11-04")
+        self.assertEqual(normalize_date("13/02/2025"), "2025-02-13")
+        self.assertEqual(normalize_date("02/13/2025"), "2025-02-13")
         self.assertEqual(normalize_date("2024-02-30"), "")  # invalid calendar date
         self.assertEqual(normalize_date("2024-05-??"), "")  # uncertain
         self.assertEqual(normalize_date("05-12"), "")  # missing year
@@ -146,6 +150,47 @@ class TestParseOcrLines(unittest.TestCase):
         self.assertEqual(res.time, "18:02")
         self.assertEqual(res.total, 17.56)
         self.assertEqual(res.status, "ok")
+
+    def test_hong_kong_taxi_receipt_uses_total_fare_not_distance(self) -> None:
+        lines = [
+            "車號 TAXI NO. WD3654",
+            "上車 START 11/11/2025 22:42",
+            "下車 END 11/11/2025 22:57",
+            "總公里 TOTAL KM 11.86",
+            "收費公里 PAID KM 11.84",
+            "收費分鐘 PAID MIN 1.08",
+            "附加費(含 EXTRA HK$50.00",
+            "總車費 TOTAL FARE HK$174.90",
+        ]
+        res = parse_ocr_lines(lines, file_name="taxi_0020.jpg")
+        self.assertEqual(res.date, "2025-11-11")
+        self.assertEqual(res.time, "22:42")
+        self.assertEqual(res.total, 174.9)
+        self.assertIsNone(res.fare)
+        self.assertEqual(res.status, "ok")
+
+    def test_amount_before_merged_total_label_is_used(self) -> None:
+        lines = [
+            "日期 2017-01-12",
+            "时间 16:16-16:27",
+            "金额 ¥18.80",
+            "Call service surcharge19.00 实收金额",
+        ]
+        res = parse_ocr_lines(lines, file_name="taxi_0001.jpg")
+        self.assertEqual(res.total, 19.0)
+        self.assertEqual(res.fare, 18.8)
+
+    def test_total_far_from_fare_is_rejected(self) -> None:
+        lines = [
+            "日期 2017-06-26",
+            "时间 19:34-19:41",
+            "金额 ¥16.50",
+            "实收金额 1.00",
+        ]
+        res = parse_ocr_lines(lines, file_name="taxi_0025.jpg")
+        self.assertIsNone(res.total)
+        self.assertEqual(res.fare, 16.5)
+        self.assertEqual(res.status, "needs_review")
 
 
 if __name__ == "__main__":

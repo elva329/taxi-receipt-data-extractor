@@ -16,6 +16,7 @@ import requests
 from src.models import ExtractionResult
 from src.parser import (
     group_ocr_boxes_into_lines,
+    is_plausible_collected_total,
     normalize_amount,
     normalize_date,
     normalize_time,
@@ -333,7 +334,9 @@ def _merge_variant_results(variant_results: list[tuple[str, ExtractionResult]], 
         top_val, top_count = ranked[0]
         if len(ranked) == 1:
             return top_val
-        if top_count > len(values) / 2.0:
+        second_count = ranked[1][1]
+        # Accept a clear plurality (e.g. 2 variants agree, the rest disagree).
+        if top_count > second_count and top_count >= 2:
             return top_val
         summary = ", ".join(f"{name}={formatter(val)}" for name, val in values)
         warnings.append(
@@ -360,6 +363,12 @@ def _merge_variant_results(variant_results: list[tuple[str, ExtractionResult]], 
     fares = list(dict.fromkeys(res.fare for _,
                  res in variant_results if res.fare is not None))
     fare_val = fares[0] if len(fares) == 1 else None
+
+    if total_val is not None and not is_plausible_collected_total(total_val, fare_val):
+        warnings.append(
+            f"Read Total ({total_val:.2f}) but it is inconsistent with Fare ({fare_val:.2f}); left Total blank."
+        )
+        total_val = None
 
     if not date_val and not any("Conflicting Date" in w for w in warnings):
         warnings.append("Date could not be read reliably.")
@@ -407,7 +416,12 @@ def _field_score(res: ExtractionResult) -> tuple[int, int]:
     return (extracted, -len(res.warnings))
 
 
-def _run_rapidocr_pass(image_bytes: bytes, file_name: str, rotation_degrees: int) -> ExtractionResult:
+def _run_rapidocr_pass(
+    image_bytes: bytes,
+    file_name: str,
+    rotation_degrees: int,
+    include_extra_variants: bool = False,
+) -> ExtractionResult:
     """Run local RapidOCR on original + stamp-suppressed + contrast-enhanced views for one orientation."""
     import numpy as np
 
@@ -415,8 +429,12 @@ def _run_rapidocr_pass(image_bytes: bytes, file_name: str, rotation_degrees: int
     prepared = prepare_receipt_images(
         image_bytes, rotation_degrees=rotation_degrees)
 
+    variants = list(prepared.ocr_variants)
+    if include_extra_variants:
+        variants += prepared.ocr_extra_variants
+
     variant_results: list[tuple[str, ExtractionResult]] = []
-    for variant_name, pil_img in prepared.ocr_variants:
+    for variant_name, pil_img in variants:
         arr = np.array(pil_img)
         items = _normalize_rapidocr_output(ocr_engine(arr))
         lines = group_ocr_boxes_into_lines(items, min_score=0.35)
@@ -430,15 +448,31 @@ def _run_rapidocr_pass(image_bytes: bytes, file_name: str, rotation_degrees: int
 
 
 def _extract_with_rapidocr(image_bytes: bytes, file_name: str, rotation_degrees: int = 0) -> ExtractionResult:
-    """Run local RapidOCR, automatically checking rotated orientations if initial pass is sparse."""
+    """Run local RapidOCR, retrying with stronger variants/rotations when fields are missing."""
     best = _run_rapidocr_pass(
         image_bytes, file_name=file_name, rotation_degrees=rotation_degrees)
+
+    # Faded/stamped receipts often need local-contrast variants to reveal faint text.
+    if _field_score(best)[0] < 3:
+        enhanced = _run_rapidocr_pass(
+            image_bytes,
+            file_name=file_name,
+            rotation_degrees=rotation_degrees,
+            include_extra_variants=True,
+        )
+        if _field_score(enhanced) > _field_score(best):
+            best = enhanced
+
     if rotation_degrees != 0 or _field_score(best)[0] >= 2:
         return best
 
     for candidate_rot in (90, 270, 180):
         candidate = _run_rapidocr_pass(
-            image_bytes, file_name=file_name, rotation_degrees=candidate_rot)
+            image_bytes,
+            file_name=file_name,
+            rotation_degrees=candidate_rot,
+            include_extra_variants=True,
+        )
         if _field_score(candidate) > _field_score(best):
             best = candidate
         if _field_score(best)[0] == 3:
