@@ -29,14 +29,15 @@ ADMIN_PASSWORD = os.getenv("CABLEDG_ADMIN_PW", "letmein")
 
 HERO_BANNER_HTML = """
 <style>
-/* Enterprise-style top banner: full-width solid bar without card rounding */
+/* Enterprise-style top banner */
+:root { --brand-bg: #07263b; --brand-accent: #FBBF24; --muted: #DDEAF6; }
 .cabledger-hero {
   width: 100%;
-  background: #0b2d4a; /* enterprise deep blue */
+  background: linear-gradient(90deg, var(--brand-bg), #042435 120%);
   color: #FFFFFF;
-  padding: 14px 24px;
-  border-radius: 0px;
-  box-shadow: none;
+  padding: 16px 24px;
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.08);
   margin-bottom: 18px;
 }
 .cabledger-hero-row {
@@ -44,43 +45,45 @@ HERO_BANNER_HTML = """
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  max-width: 1280px;
+  max-width: 1200px;
   margin: 0 auto;
 }
-.cabledger-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.cabledger-icon-box {
-  width: 44px;
-  height: 44px;
-  border-radius: 6px;
-  background: #FBBF24; /* bold accent */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.cabledger-title { font-size: 20px; font-weight: 700; color: #FFFFFF; margin: 0; }
-.cabledger-sub { font-size: 13px; color: #E6EEF6; margin-top: 4px; }
-.cabledger-actions { display: flex; gap: 8px; align-items: center; }
-.cabledger-action-btn { background: transparent; color: #E6EEF6; border: 1px solid rgba(230,238,246,0.08); padding: 8px 12px; border-radius: 6px; font-weight:600; }
+.cabledger-brand { display: flex; align-items: center; gap: 14px; }
+.cabledger-icon-box { width: 48px; height: 48px; border-radius: 10px; background: var(--brand-accent); display:flex; align-items:center; justify-content:center; box-shadow: 0 4px 10px rgba(0,0,0,0.08) }
+.cabledger-title { font-size:20px; font-weight:800; color:#022029; margin:0 }
+.cabledger-sub { font-size:13px; color:var(--muted); margin-top:4px }
+.cabledger-actions { display:flex; gap:10px; align-items:center }
+.cabledger-action { background: rgba(255,255,255,0.06); color: #E6EEF6; border: 1px solid rgba(230,238,246,0.06); padding:8px 12px; border-radius:10px; font-weight:700 }
+.cabledger-deploy { background:#07324a; color:var(--brand-accent); padding:8px 14px; border-radius:10px; font-weight:800; border: none }
+.cabledger-nav { display:flex; gap:12px; align-items:center; margin-left:18px }
+.cabledger-nav a { color: rgba(255,255,255,0.85); text-decoration:none; font-weight:600; font-size:13px }
 </style>
 <div class="cabledger-hero">
   <div class="cabledger-hero-row">
-    <div class="cabledger-brand">
-      <div class="cabledger-icon-box" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-          <path d="M5 11L6.6 6.5C7 5.6 7.8 5 8.8 5H15.2C16.2 5 17 5.6 17.4 6.5L19 11" stroke="#042039" stroke-width="1.8" stroke-linecap="round"/>
-          <rect x="3" y="11" width="18" height="6.6" rx="1.6" stroke="#042039" stroke-width="1.6"/>
-        </svg>
+    <div style="display:flex; align-items:center; gap:12px">
+      <div class="cabledger-brand">
+        <div class="cabledger-icon-box" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M5 11L6.6 6.5C7 5.6 7.8 5 8.8 5H15.2C16.2 5 17 5.6 17.4 6.5L19 11" stroke="#042039" stroke-width="1.6" stroke-linecap="round"/>
+            <rect x="3" y="11" width="18" height="6.6" rx="1.4" stroke="#042039" stroke-width="1.4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="cabledger-title">CabLedger</div>
+          <div class="cabledger-sub">Driver & Fleet Expense Studio — receipt scanning & Excel exports</div>
+        </div>
       </div>
-      <div>
-        <div class="cabledger-title">CabLedger</div>
-        <div class="cabledger-sub">Driver & Fleet Expense Studio — receipt scanning & Excel exports</div>
+      <div class="cabledger-nav" role="navigation" aria-label="Main">
+        <a href="#">Dashboard</a>
+        <a href="#">Trips</a>
+        <a href="#">Reports</a>
       </div>
     </div>
-    <!-- Enterprise banner — no extra action buttons to keep header minimal and professional -->
+
+    <div class="cabledger-actions">
+      <button class="cabledger-action">Admin</button>
+      <button class="cabledger-deploy">Deploy</button>
+    </div>
   </div>
 </div>
 """
@@ -623,8 +626,9 @@ def main() -> None:
 
     # Previous step bar removed per request — keep header minimal.
 
-    # Admin popover button (right aligned)
-    with st.container(width="stretch", horizontal=True, horizontal_alignment="right"):
+    # Right-aligned small Admin button next to the hero using columns for reliable alignment
+    left_col, right_col = st.columns([9, 1])
+    with right_col:
         if st.button("Admin", key="open_admin"):
             _render_admin_popover()
 
@@ -641,34 +645,81 @@ def main() -> None:
         upload_container = st.container(key="upload_hero_card")
 
     with upload_container:
-        # Custom prominent drop zone matching provided design: large dashed border, centered content.
+        # Compact centered upload card to reduce visual noise and preserve whitespace
         st.markdown(
-            "<div style='margin:24px auto;padding:48px;border:3px dashed #D0D7DF;border-radius:14px;background:#FAFDFF;max-width:1100px;text-align:center'>",
+            """
+            <style>
+            .upload-card { max-width: 980px; margin: 12px auto; padding: 22px; border-radius: 14px; background: linear-gradient(180deg,#FFFFFF,#FBFBFC); box-shadow: 0 6px 18px rgba(15,23,42,0.04); border: 1px solid rgba(2,6,23,0.03) }
+            .upload-hero { display:flex; gap:16px; align-items:center }
+            .upload-hero .muted { color:#64748B; font-size:13px }
+            .upload-actions { display:flex; gap:10px; align-items:center }
+            .demo-btn { background:#07324a; color:#FBBF24; padding:8px 12px; border-radius:10px; font-weight:700; border:none }
+            .upload-note { font-size:13px; color:#475569 }
+            </style>
+            """,
             unsafe_allow_html=True,
         )
-        col1, col2, col3 = st.columns([1, 4, 1])
-        with col2:
-            st.markdown("<div style='padding:18px;background:#FFFFFF;border-radius:10px;display:inline-block'>", unsafe_allow_html=True)
+
+        col_l, col_c, col_r = st.columns([1, 6, 1])
+        with col_c:
+            st.markdown("<div class='upload-card'>", unsafe_allow_html=True)
+            st.markdown("<div class='upload-hero'>", unsafe_allow_html=True)
             st.image(
-                "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect width='48' height='48' rx='8' fill='%23F1F5F9'/><path d='M24 14v12' stroke='%23104766' stroke-width='2' stroke-linecap='round'/><path d='M20 18l4-4 4 4' stroke='%23104766' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>",
+                "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect width='48' height='48' rx='10' fill='%23F1F5F9'/><path d='M24 14v12' stroke='%23104766' stroke-width='2.2' stroke-linecap='round'/><path d='M19 20l5-5 5 5' stroke='%23104766' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/></svg>",
                 width=48,
             )
-            st.markdown("<h3 style='margin-top:8px;color:#0F172A'>Drop receipt images here or click to browse</h3>", unsafe_allow_html=True)
-            st.markdown("<div style='color:#64748B;margin-top:8px'>PNG, JPG, WEBP, BMP, TIF — Max 50MB each</div>", unsafe_allow_html=True)
-            st.markdown("</div>", unsafe_allow_html=True)
-        st.markdown("</div>", unsafe_allow_html=True)
+            st.markdown("<div style='flex:1'><h3 style='margin:6px 0 4px 0;color:#0F172A'>Upload receipts</h3><div class='upload-note'>Drag & drop one or more receipt images, or click to browse. Supported: PNG, JPG, WEBP, BMP, TIF — Max 50MB each.</div></div>", unsafe_allow_html=True)
 
-        uploaded_files = st.file_uploader(
-            "",
-            type=SUPPORTED_EXTENSIONS,
-            accept_multiple_files=True,
-            label_visibility="hidden",
-            key="receipt_uploader",
-            help="Supports PNG, JPG, JPEG, WEBP, BMP, TIF, and TIFF.",
-        )
+            # Add a polished demo button for first-time users
+            with st.container(horizontal=True, horizontal_alignment="right"):
+                if st.button("Try demo receipts", key="try_demo_btn"):
+                    demo = build_sample_receipts()
+                    st.session_state["demo_files"] = demo
+                    st.session_state["upload_sig"] = _file_signature(demo)
+                    st.session_state["results"] = None
+                    st.session_state["rotations"] = [0] * len(demo)
+                    st.session_state["editor_base_rows"] = []
+                    st.session_state["live_rows"] = []
+                    st.session_state["editor_version"] += 1
+                    st.session_state["modal_idx"] = None
+                    # Immediately scan the demo batch to produce visible metrics like a polished demo
+                    try:
+                        _scan_batch(demo, config)
+                        st.success("Demo scan complete — move to Review & Export")
+                    except Exception:
+                        st.error("Demo scan failed in this environment.")
+                    st.experimental_rerun()
+
+            st.markdown("</div>", unsafe_allow_html=True)
+
+            st.markdown("", unsafe_allow_html=True)
+            uploaded_files = st.file_uploader(
+                "",
+                type=SUPPORTED_EXTENSIONS,
+                accept_multiple_files=True,
+                label_visibility="hidden",
+                key="receipt_uploader",
+                help="Supports PNG, JPG, JPEG, WEBP, BMP, TIF, and TIFF.",
+            )
+
+            # Place action controls on the right of the uploader for compactness
+            inner_l, inner_r = st.columns([3, 1])
+            with inner_l:
+                # show a small note about demo files when no uploads
+                if not uploaded_files and st.session_state.get("demo_files"):
+                    st.caption("Using demo sample receipts — upload your own to replace.")
+            with inner_r:
+                run_scan = st.button(
+                    "Re-scan all" if has_results else "Scan receipts",
+                    type="secondary" if has_results else "primary",
+                    icon=":material/document_scanner:",
+                    key="run_extraction_btn",
+                )
+
+            st.markdown("</div>", unsafe_allow_html=True)
 
         # Real uploads override demo mode
-        if uploaded_files and st.session_state["demo_files"] is not None:
+        if uploaded_files and st.session_state.get("demo_files") is not None:
             st.session_state["demo_files"] = None
 
         active_files: list[Any] = uploaded_files if uploaded_files else (st.session_state["demo_files"] or [])
@@ -681,7 +732,7 @@ def main() -> None:
             st.session_state["live_rows"] = []
             st.session_state["modal_idx"] = None
         else:
-            # No step UI — keep upload area focused
+            # Keep upload-focused state handling unchanged
             current_sig = _file_signature(active_files)
             if st.session_state["upload_sig"] != current_sig:
                 st.session_state["upload_sig"] = current_sig
@@ -692,15 +743,6 @@ def main() -> None:
                 st.session_state["editor_version"] += 1
                 st.session_state["modal_idx"] = None
                 has_results = False
-
-            with st.container(horizontal=True, vertical_alignment="center"):
-                run_scan = st.button(
-                    "Re-scan all" if has_results else "Scan receipts",
-                    type="secondary" if has_results else "primary",
-                    icon=":material/document_scanner:",
-                    key="run_extraction_btn",
-                )
-                st.caption(f"{len(active_files)} receipt photo(s) ready — max 50MB per file")
 
             if run_scan:
                 # Enforce client-side file size check; Streamlit doesn't provide direct limit enforcement.
