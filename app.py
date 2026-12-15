@@ -46,7 +46,7 @@ def _env_megabytes(var_name: str, default_mb: int) -> int:
 
 
 MAX_FILE_MB = _env_megabytes("FARESHEET_MAX_FILE_MB", 100)
-MAX_TOTAL_MB = _env_megabytes("FARESHEET_MAX_UPLOAD_MB", 200)
+MAX_TOTAL_MB = _env_megabytes("FARESHEET_MAX_UPLOAD_MB", 100)
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
 MAX_TOTAL_BYTES = MAX_TOTAL_MB * 1024 * 1024
 MAX_FILE_SIZE_LABEL = f"{MAX_FILE_MB} MB"

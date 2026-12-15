@@ -88,13 +88,13 @@ streamlit run app.py
 
 ## Upload Limits
 
-Default limits are **100 MB per file** and **200 MB per upload** (all selected files combined). Both are enforced by the app, which shows the current usage, the largest files, and an estimate of how many files to remove. **Extract Receipts** stays disabled until the selection is back under the limit.
+Default limits are **100 MB per file** and **100 MB per upload** (all selected files combined). Both are enforced by the app, which shows the current usage, the largest files, and an estimate of how many files to remove. **Extract Receipts** stays disabled until the selection is back under the limit.
 
 Override the defaults with environment variables (integer megabytes):
 
 ```bash
 export FARESHEET_MAX_FILE_MB=100     # per-file limit
-export FARESHEET_MAX_UPLOAD_MB=200   # combined limit for one upload
+export FARESHEET_MAX_UPLOAD_MB=100   # combined limit for one upload
 ```
 
 If you raise `FARESHEET_MAX_FILE_MB` above Streamlit's own `server.maxUploadSize` (200 MB by default), also raise that setting in `.streamlit/config.toml`; otherwise the browser rejects the file before the app can show its message:
