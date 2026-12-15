@@ -1,3 +1,5 @@
+"""FareSheet — Taxi Receipt to Excel Converter."""
+
 from __future__ import annotations
 
 import math
@@ -69,6 +71,8 @@ THEME_STYLES = """
   --fs-accent: #f59e0b;
   --fs-accent-strong: #d97706;
   --fs-accent-soft: rgba(245, 158, 11, 0.16);
+  --fs-danger-soft: rgba(239, 68, 68, 0.14);
+  --fs-danger-ink: #b91c1c;
   --fs-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
 }
 
@@ -91,6 +95,8 @@ THEME_STYLES = """
     --fs-accent: #f59e0b;
     --fs-accent-strong: #fbbf24;
     --fs-accent-soft: rgba(245, 158, 11, 0.18);
+    --fs-danger-soft: rgba(248, 113, 113, 0.16);
+    --fs-danger-ink: #fca5a5;
     --fs-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
   }
 }
@@ -112,21 +118,22 @@ THEME_STYLES = """
   margin: 0 auto;
 }
 
-/* Uploaded file chips: keep the per-file remove buttons visible */
+/* Uploaded file chips: keep high contrast in light & dark mode */
 [data-testid="stFileChips"] {
   margin-top: 14px;
 }
 
 [data-testid="stFileChip"] {
   border-radius: 10px;
-  background-color: var(--fs-surface-subtle) !important;
+  background-color: var(--fs-surface) !important;
   color: var(--fs-ink) !important;
   border: 1px solid var(--fs-border) !important;
 }
 
+[data-testid="stFileChip"] *,
 [data-testid="stFileChipName"] {
-  font-weight: 600;
   color: var(--fs-ink) !important;
+  font-weight: 600;
 }
 
 /* Hide floating dataframe element toolbar */
@@ -159,8 +166,8 @@ THEME_STYLES = """
   background-color: var(--fs-surface-subtle) !important;
   border: 2px dashed var(--fs-drop-border) !important;
   border-radius: 18px !important;
-  min-height: 270px !important;
-  padding: 44px 32px !important;
+  min-height: 250px !important;
+  padding: 36px 28px !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
@@ -168,7 +175,7 @@ THEME_STYLES = """
   gap: 10px !important;
   text-align: center !important;
   color: var(--fs-ink) !important;
-  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 
 [data-testid="stFileUploaderDropzone"]:hover {
@@ -207,6 +214,15 @@ THEME_STYLES = """
 [data-testid="stFileUploaderDropzone"] *,
 [data-testid="stFileUploaderDropzone"] span,
 [data-testid="stFileUploaderDropzone"] div {
+  color: var(--fs-ink) !important;
+}
+
+/* Style internal file preview cards when shown inside dropzone */
+[data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"],
+[data-testid="stFileUploaderDropzone"] li {
+  background-color: var(--fs-surface) !important;
+  border: 1px solid var(--fs-border) !important;
+  border-radius: 10px !important;
   color: var(--fs-ink) !important;
 }
 
@@ -264,6 +280,49 @@ THEME_STYLES = """
 .stButton > button[kind="primary"] *,
 .stDownloadButton > button[kind="primary"] * {
   color: var(--fs-primary-ink) !important;
+}
+
+/* Per-receipt delete button styling */
+.fs-delete-wrap .stButton > button {
+  background-color: var(--fs-surface) !important;
+  color: var(--fs-danger-ink) !important;
+  border: 1px solid var(--fs-border) !important;
+  border-radius: 8px !important;
+  padding: 0.25rem 0.55rem !important;
+  min-height: 32px !important;
+  font-weight: 700 !important;
+}
+
+.fs-delete-wrap .stButton > button:hover {
+  background-color: var(--fs-danger-soft) !important;
+  border-color: var(--fs-danger-ink) !important;
+}
+
+.fs-receipt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background-color: var(--fs-surface-subtle);
+  border: 1px solid var(--fs-border);
+  border-radius: 10px;
+  margin-bottom: 6px;
+}
+
+.fs-receipt-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fs-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-receipt-meta {
+  font-size: 12px;
+  color: var(--fs-muted);
+  flex-shrink: 0;
 }
 
 .fs-header {
@@ -356,24 +415,35 @@ HEADER_HTML = """
 """
 
 
+@dataclass
+class UploadItem:
+    """Stored representation of a single uploaded file so individual items can be removed."""
+
+    uid: str
+    name: str
+    size: int
+    data: bytes
+
+
 def _init_session_state() -> None:
     """Initialize session state keys."""
     st.session_state.setdefault("upload_sig", None)
+    st.session_state.setdefault("active_uploads", [])
     st.session_state.setdefault("results", None)
     st.session_state.setdefault("rows", [])
     st.session_state.setdefault("scan_errors", [])
 
 
-def _file_signature(files: list[Any]) -> list[tuple[str, int, str]]:
+def _file_signature(files: list[Any]) -> tuple[tuple[str, int, str], ...]:
     """Create a deterministic signature for the uploaded file list."""
-    return [
+    return tuple(
         (
             str(getattr(f, "name", "")),
             int(getattr(f, "size", 0) or 0),
             str(getattr(f, "file_id", "")),
         )
         for f in files
-    ]
+    )
 
 
 def _file_extension(name: str) -> str:
@@ -393,12 +463,12 @@ def _format_size(num_bytes: int) -> str:
 
 @dataclass
 class UploadBatch:
-    """Result of screening the files picked in the uploader."""
+    """Result of screening the active uploaded files."""
 
-    files: list[Any]
-    receipts: list[Any]
-    skipped: list[Any]
-    oversized: list[Any]
+    files: list[UploadItem]
+    receipts: list[UploadItem]
+    skipped: list[UploadItem]
+    oversized: list[UploadItem]
     total_bytes: int
 
     @property
@@ -422,16 +492,16 @@ class UploadBatch:
         return max(1, math.ceil(self.bytes_to_remove / average)) if average else 1
 
 
-def _screen_uploads(files: list[Any]) -> UploadBatch:
+def _screen_uploads(files: list[UploadItem]) -> UploadBatch:
     """Classify uploads by supported type and per-file size."""
-    receipts: list[Any] = []
-    skipped: list[Any] = []
-    oversized: list[Any] = []
+    receipts: list[UploadItem] = []
+    skipped: list[UploadItem] = []
+    oversized: list[UploadItem] = []
     total_bytes = 0
     for f in files:
-        size = int(getattr(f, "size", 0) or 0)
+        size = int(f.size or 0)
         total_bytes += size
-        if _file_extension(getattr(f, "name", "")) not in SUPPORTED_EXTENSION_SET:
+        if _file_extension(f.name) not in SUPPORTED_EXTENSION_SET:
             skipped.append(f)
         elif size > MAX_FILE_BYTES:
             oversized.append(f)
@@ -461,7 +531,7 @@ def _clean_total(val: Any) -> float | None:
         return None
 
 
-def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
+def _scan_batch(files: list[UploadItem], config: ExtractorConfig) -> None:
     """Extract required fields for each uploaded receipt image."""
     new_results: list[ExtractionResult] = []
     scan_errors: list[str] = []
@@ -481,7 +551,7 @@ def _scan_batch(files: list[Any], config: ExtractorConfig) -> None:
             rotation_degrees=0,
         )
         res = extract_receipt(
-            file_obj.getvalue(),
+            file_obj.data,
             file_name=file_obj.name,
             config=row_cfg,
         )
@@ -567,19 +637,30 @@ def main() -> None:
             ),
         )
 
-        if not uploaded_files:
-            st.session_state["upload_sig"] = None
+        current_sig = _file_signature(uploaded_files or [])
+        if current_sig != st.session_state["upload_sig"]:
+            st.session_state["upload_sig"] = current_sig
+            st.session_state["active_uploads"] = [
+                UploadItem(
+                    uid=f"{i}_{getattr(f, 'file_id', '')}_{getattr(f, 'name', '')}",
+                    name=str(getattr(f, "name", "file")),
+                    size=int(getattr(f, "size", 0) or 0),
+                    data=f.getvalue(),
+                )
+                for i, f in enumerate(uploaded_files or [])
+            ]
+            st.session_state["results"] = None
+            st.session_state["rows"] = []
+            st.session_state["scan_errors"] = []
+
+        active_uploads: list[UploadItem] = st.session_state["active_uploads"]
+
+        if not active_uploads:
             st.session_state["results"] = None
             st.session_state["rows"] = []
             st.session_state["scan_errors"] = []
         else:
-            batch = _screen_uploads(uploaded_files)
-            current_sig = _file_signature(uploaded_files)
-            if st.session_state["upload_sig"] != current_sig:
-                st.session_state["upload_sig"] = current_sig
-                st.session_state["results"] = None
-                st.session_state["rows"] = []
-                st.session_state["scan_errors"] = []
+            batch = _screen_uploads(active_uploads)
 
             if batch.over_total_limit:
                 st.error(
@@ -590,24 +671,10 @@ def main() -> None:
                     f"(at least {_format_size(batch.bytes_to_remove)}) and try again.",
                     icon=":material/error:",
                 )
-                largest = sorted(
-                    batch.files,
-                    key=lambda f: int(getattr(f, "size", 0) or 0),
-                    reverse=True,
-                )[:3]
-                st.caption(
-                    "Largest files: "
-                    + ", ".join(
-                        f"{f.name} ({_format_size(int(getattr(f, 'size', 0) or 0))})"
-                        for f in largest
-                    )
-                    + ". Use the × button on a file above to remove it."
-                )
 
             if batch.oversized:
                 names = ", ".join(
-                    f"{f.name} ({_format_size(int(getattr(f, 'size', 0) or 0))})"
-                    for f in batch.oversized
+                    f"{f.name} ({_format_size(f.size)})" for f in batch.oversized
                 )
                 st.error(
                     f"**File too large.** The per-file limit is "
@@ -617,7 +684,7 @@ def main() -> None:
                 )
 
             if batch.skipped:
-                names = ", ".join(str(getattr(f, "name", "file")) for f in batch.skipped)
+                names = ", ".join(f.name for f in batch.skipped)
                 st.warning(
                     f"**{len(batch.skipped)} selected file(s) will be skipped** "
                     f"because they are not supported receipt images "
@@ -632,6 +699,35 @@ def main() -> None:
                     f"{SUPPORTED_FORMAT_LABEL} image to extract data.",
                     icon=":material/error:",
                 )
+
+            st.markdown("<div style='height: 10px'></div>", unsafe_allow_html=True)
+            st.caption("Uploaded receipts (click × to remove a receipt):")
+
+            deleted_uid: str | None = None
+            for item in active_uploads:
+                c_info, c_del = st.columns([8.5, 1.5], vertical_alignment="center")
+                with c_info:
+                    st.markdown(
+                        f'<div class="fs-receipt-row">'
+                        f'<span class="fs-receipt-name">{item.name}</span>'
+                        f'<span class="fs-receipt-meta">{_format_size(item.size)}</span>'
+                        f"</div>",
+                        unsafe_allow_html=True,
+                    )
+                with c_del:
+                    st.markdown('<div class="fs-delete-wrap">', unsafe_allow_html=True)
+                    if st.button("×", key=f"del_{item.uid}", help=f"Remove {item.name}"):
+                        deleted_uid = item.uid
+                    st.markdown("</div>", unsafe_allow_html=True)
+
+            if deleted_uid is not None:
+                st.session_state["active_uploads"] = [
+                    u for u in active_uploads if u.uid != deleted_uid
+                ]
+                st.session_state["results"] = None
+                st.session_state["rows"] = []
+                st.session_state["scan_errors"] = []
+                st.rerun()
 
             st.markdown("<div style='height: 12px'></div>", unsafe_allow_html=True)
             btn_col, info_col = st.columns([1.8, 4.2], vertical_alignment="center")
@@ -680,7 +776,15 @@ def main() -> None:
     if st.session_state["results"] is not None:
         sanitized_rows, _ = sanitize_rows_for_export(rows)
         display_df = _build_display_dataframe(sanitized_rows)
-        xlsx_bytes = export_rows_to_xlsx(sanitized_rows)
+        try:
+            xlsx_bytes = export_rows_to_xlsx(sanitized_rows)
+            export_error = None
+        except ImportError:
+            xlsx_bytes = None
+            export_error = (
+                "Excel export requires `openpyxl`. Install it with `pip install openpyxl` "
+                "and restart the app."
+            )
 
         st.markdown("<div style='height: 18px'></div>", unsafe_allow_html=True)
         with st.container(border=True):
@@ -696,16 +800,20 @@ def main() -> None:
                     unsafe_allow_html=True,
                 )
             with top_right:
-                st.download_button(
-                    label="Download Excel (.xlsx)",
-                    data=xlsx_bytes,
-                    file_name="taxi_receipts.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    type="primary",
-                    icon=":material/download:",
-                    key="download_excel_btn",
-                    use_container_width=True,
-                )
+                if xlsx_bytes is not None:
+                    st.download_button(
+                        label="Download Excel (.xlsx)",
+                        data=xlsx_bytes,
+                        file_name="taxi_receipts.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        type="primary",
+                        icon=":material/download:",
+                        key="download_excel_btn",
+                        use_container_width=True,
+                    )
+
+            if export_error:
+                st.error(export_error, icon=":material/error:")
 
             st.dataframe(
                 display_df,
