@@ -59,6 +59,27 @@ class TestStreamlitApp(unittest.TestCase):
             self.assertEqual(df.iloc[0]["Total"], "36.50")
             self.assertEqual(df.iloc[0]["File Name"], "taxi_0001.jpg")
             self.assertTrue(at.get("download_button"))
+            self.assertEqual(len(at.info), 0)
+
+    def test_blank_extracted_fields_show_reason_note(self) -> None:
+        mocked = ExtractionResult(
+            file_name="taxi_0001.jpg",
+            date="2024-05-02",
+            time="08:15",
+            total=None,
+            status="ok",
+            backend="rapidocr",
+        )
+        with patch("src.extractor.extract_receipt", return_value=mocked):
+            at = AppTest.from_file(APP_PATH).run(timeout=15)
+            at.file_uploader(key="receipt_uploader").upload(
+                "taxi_0001.jpg", _sample_png_bytes()).run(timeout=15)
+            at.button(key="extract_btn").click().run(timeout=15)
+
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.info), 1)
+        self.assertIn("FareSheet leaves values", at.info[0].value)
+        self.assertEqual(at.info[0].proto.title, "Why some fields may be blank")
 
     def test_missing_ocr_engine_surfaces_actionable_error(self) -> None:
         with patch("src.extractor.rapidocr_available", return_value=False):

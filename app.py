@@ -493,6 +493,31 @@ def _build_theme_css(dark_mode: bool) -> str:
   border-radius: 999px;
 }}
 
+/* Friendly note above the extracted table, matching the app palette */
+.st-key-blank_fields_note [data-testid="stAlertContainer"] {{
+  background-color: var(--fs-accent-soft) !important;
+  border: 1px solid var(--fs-border) !important;
+  border-left: 3px solid var(--fs-accent) !important;
+  border-radius: 12px !important;
+  padding: 12px 16px !important;
+  color: var(--fs-ink) !important;
+}}
+
+.st-key-blank_fields_note [data-testid="stAlertContentInfo"],
+.st-key-blank_fields_note [data-testid="stAlertTitle"],
+.st-key-blank_fields_note [data-testid="stAlertContentInfo"] p {{
+  color: var(--fs-ink) !important;
+}}
+
+.st-key-blank_fields_note [data-testid="stAlertContentInfo"] p {{
+  font-size: 13.5px;
+  line-height: 1.55;
+}}
+
+.st-key-blank_fields_note [data-testid="stAlertDynamicIcon"] {{
+  color: var(--fs-accent-strong) !important;
+}}
+
 .fs-footer {{
   text-align: center;
   font-size: 12px;
@@ -869,6 +894,21 @@ def main() -> None:
 
             if export_error:
                 st.error(export_error, icon=":material/error:")
+
+            has_blank_fields = any(
+                not str(row.get(field) or "").strip()
+                for row in sanitized_rows
+                for field in ("Date", "Time", "Total")
+            )
+            if has_blank_fields:
+                with st.container(key="blank_fields_note"):
+                    st.info(
+                        "This usually happens when the date, time, or total is faded, "
+                        "stamped over, blurry, or cut off in the photo. FareSheet "
+                        "leaves values it cannot read reliably blank instead of guessing.",
+                        title="Why some fields may be blank",
+                        icon=":material/info:",
+                    )
 
             st.dataframe(
                 display_df,
