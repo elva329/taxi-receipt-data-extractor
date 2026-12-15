@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import html
 import math
 import os
 from dataclasses import dataclass
+from io import BytesIO
 from typing import Any
 
 import pandas as pd
 import streamlit as st
+from PIL import Image, ImageOps
 
 from src.excel_export import export_rows_to_xlsx, sanitize_rows_for_export
 from src.extractor import (
@@ -238,13 +241,17 @@ def _build_theme_css(dark_mode: bool) -> str:
   display: none !important;
 }}
 
-[data-testid="stFileUploaderDropzone"] *,
-[data-testid="stFileUploaderDropzone"] span,
-[data-testid="stFileUploaderDropzone"] div {{
+/* Only tint uploader copy, never icon glyphs. Recoloring every descendant made
+   the file-type icon the same color as its tile, so uploads appeared as solid
+   black squares. */
+[data-testid="stFileUploaderDropzoneInstructions"],
+[data-testid="stFileUploaderDropzoneInstructions"] span,
+[data-testid="stFileUploaderDropzone"] [data-testid="stFileChipName"] {{
   color: var(--fs-ink) !important;
 }}
 
-/* Style uploaded receipt items inside the upload area without white thumbnail boxes */
+/* Style uploaded receipt chips/rows inside the upload area */
+[data-testid="stFileChip"],
 [data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"],
 [data-testid="stFileUploaderDropzone"] ul > li,
 [data-testid="stFileUploaderDropzone"] [role="listitem"] {{
@@ -257,14 +264,23 @@ def _build_theme_css(dark_mode: bool) -> str:
   overflow: visible !important;
 }}
 
-[data-testid="stFileUploaderDropzone"] img,
-[data-testid="stFileUploaderDropzone"] [data-testid*="Thumbnail"],
-[data-testid="stFileUploaderDropzone"] [data-testid*="Icon"],
-[data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"] > div:first-child,
-[data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"] > div:first-child > div {{
-  background-color: var(--fs-surface-subtle) !important;
-  color: var(--fs-ink) !important;
+/* Give the file-type icon a readable accent tile (and keep uploaded image
+   previews transparent/undisturbed). */
+[data-testid="stFileChip"] > div:first-child,
+[data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"] > div:first-child {{
+  background-color: var(--fs-accent-soft) !important;
+  color: var(--fs-accent-strong) !important;
   border-color: var(--fs-border) !important;
+}}
+
+[data-testid="stFileChip"] > div:first-child *,
+[data-testid="stFileUploaderDropzone"] [data-testid="stFileUploaderFile"] > div:first-child * {{
+  color: var(--fs-accent-strong) !important;
+}}
+
+[data-testid="stFileChip"] img,
+[data-testid="stFileUploaderDropzone"] img {{
+  background-color: transparent !important;
 }}
 
 /* Position each uploaded receipt's delete/remove button at the top-right corner */
@@ -296,9 +312,52 @@ def _build_theme_css(dark_mode: bool) -> str:
 [data-testid="stFileUploaderDropzone"] ul > li button *,
 [data-testid="stFileUploaderDropzone"] [role="listitem"] button * {{
   color: var(--fs-danger-ink) !important;
-  fill: var(--fs-danger-ink) !important;
   width: 13px !important;
   height: 13px !important;
+}}
+
+[data-testid="stFileChipDeleteBtn"] button {{
+  color: var(--fs-muted) !important;
+  background-color: transparent !important;
+}}
+
+[data-testid="stFileChipDeleteBtn"] button * {{
+  color: var(--fs-muted) !important;
+}}
+
+/* Receipt thumbnail grid */
+.fs-thumb-grid-label {{
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fs-muted);
+  margin: 14px 0 6px 0;
+}}
+
+.fs-thumb-fallback {{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  background-color: var(--fs-surface-subtle);
+  border: 1px dashed var(--fs-border);
+  color: var(--fs-muted);
+  font-size: 30px;
+}}
+
+[data-testid="stImage"] img {{
+  border-radius: 10px;
+  border: 1px solid var(--fs-border);
+  background-color: var(--fs-surface-subtle);
+}}
+
+[data-testid="stImageCaption"] {{
+  font-size: 11px !important;
+  color: var(--fs-muted) !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }}
 
 /* Keep the main Browse / Upload button pill-shaped and centered */
@@ -484,6 +543,62 @@ def _format_size(num_bytes: int) -> str:
     if num_bytes >= 1024:
         return f"{num_bytes / 1024:.0f} KB"
     return f"{num_bytes} B"
+
+
+@st.cache_data(show_spinner=False, max_entries=256)
+def _receipt_thumbnail(data: bytes) -> bytes | None:
+    """Return a small JPEG preview of a receipt image, or None when unreadable."""
+    try:
+        with Image.open(BytesIO(data)) as image:
+            image = ImageOps.exif_transpose(image)
+            image.thumbnail((320, 320))
+            rgb = image.convert("RGB")
+        buffer = BytesIO()
+        rgb.save(buffer, format="JPEG", quality=82)
+        return buffer.getvalue()
+    except Exception:
+        return None
+
+
+def _render_receipt_thumbnails(receipts: list[Any]) -> None:
+    """Show real receipt images as a native thumbnail gallery under the uploader."""
+    if not receipts:
+        return
+
+    st.markdown(
+        f'<div class="fs-thumb-grid-label">Uploaded receipts ({len(receipts)})</div>',
+        unsafe_allow_html=True,
+    )
+    for row_start in range(0, len(receipts), 5):
+        row_files = receipts[row_start : row_start + 5]
+        cols = st.columns(5, gap="small")
+        for col, file_obj in zip(cols, row_files):
+            name = str(getattr(file_obj, "name", "receipt"))
+            with col:
+                thumbnail = _receipt_thumbnail(file_obj.getvalue())
+                if thumbnail is None:
+                    escaped_name = html.escape(name)
+                    st.markdown(
+                        f'<div class="fs-thumb-fallback" role="img" '
+                        f'aria-label="Preview unavailable for {escaped_name}">'
+                        '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" '
+                        'stroke="currentColor" stroke-width="1.6" '
+                        'stroke-linecap="round" stroke-linejoin="round" '
+                        'aria-hidden="true">'
+                        '<path d="M6 3h12a1 1 0 0 1 1 1v16l-3-1.5L12 20l-4-1.5L5 20V4a1 1 0 0 1 1-1Z"/>'
+                        '<path d="M9 8h6M9 12h6M9 16h3"/>'
+                        "</svg>"
+                        "</div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.caption(name)
+                else:
+                    st.image(
+                        thumbnail,
+                        width="stretch",
+                        caption=name,
+                        alt=f"Uploaded receipt thumbnail: {name}",
+                    )
 
 
 @dataclass
@@ -714,6 +829,8 @@ def main() -> None:
                     f"{SUPPORTED_FORMAT_LABEL} image to extract data.",
                     icon=":material/error:",
                 )
+
+            _render_receipt_thumbnails(batch.receipts)
 
             st.markdown("<div style='height: 12px'></div>", unsafe_allow_html=True)
             btn_col, info_col = st.columns([1.8, 4.2], vertical_alignment="center")
